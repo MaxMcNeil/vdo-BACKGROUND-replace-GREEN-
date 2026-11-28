@@ -233,15 +233,24 @@ jobs:
         uses: actions/checkout@v5
 
       - name: Installer FFmpeg, rclone et les outils de détection
+        # une installation bloquée (miroir ou dépôt du serveur GitHub en panne) ne fige plus tout le montage pendant 45 min :
+        # chaque commande a une limite de temps, 3 essais, et l'étape entière s'arrête au bout de 20 min
+        timeout-minutes: 20
         env:
           MODE: ${{ needs.prepare.outputs.mode }}
           RCLONE_CONFIG_CONTENT: ${{ secrets.RCLONE_CONFIG }}
+          PIP_DEFAULT_TIMEOUT: "60"
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends ffmpeg libgl1 libegl1 libgles2 libglib2.0-0 \
-            || sudo apt-get install -y -qq ffmpeg
+          for i in 1 2 3; do
+            timeout 180 sudo apt-get update -qq || true
+            timeout 300 sudo apt-get install -y -qq --no-install-recommends ffmpeg libgl1 libegl1 libgles2 libglib2.0-0 && break
+            timeout 300 sudo apt-get install -y -qq ffmpeg && break
+            echo "::warning::installation de FFmpeg interrompue (essai $i/3) : nouvel essai"
+            sudo dpkg --configure -a || true; sleep 15
+          done
+          command -v ffmpeg >/dev/null || { echo "::error::FFmpeg impossible à installer sur cette machine (relance le morceau échoué)"; exit 1; }
           if [ "$MODE" = "rclone" ]; then
-            (curl -fsSL https://rclone.org/install.sh | sudo bash) || sudo apt-get install -y -qq rclone
+            (curl -fsSL --max-time 120 https://rclone.org/install.sh | timeout 300 sudo bash) || timeout 300 sudo apt-get install -y -qq rclone
             mkdir -p ~/.config/rclone && printf '%s\n' "$RCLONE_CONFIG_CONTENT" > ~/.config/rclone/rclone.conf
           fi
           python3 -m venv beauty-venv

@@ -218,6 +218,7 @@ class Beauty:
         self.person_hist = []
         self.steady = SteadyPerson()
         self.cloth = None
+        self.soft_edge = None         # SoftEdge (contour fin des cheveux) ; None = découpe habituelle
         self.smooth_key = None        # (K, EK, THR) du retrait lissé à l'intérieur (None = retrait plein partout, comme avant)
         self.last_conf = None
         self.stats = {"frames": 0, "faces": 0, "seg": 0}
@@ -481,6 +482,15 @@ class Beauty:
         else:
             self.euro.reset()
 
+        if self.soft_edge is not None:
+            try:
+                rgba = np.array(rgba, copy=True)
+                self.soft_edge(rgba)
+            except Exception as e:                                      # jamais bloquant : découpe habituelle
+                if not self.stats.get("soft_err"):
+                    log("::warning::Contour fin des cheveux en échec (%s) : découpe habituelle utilisée." % str(e)[:150])
+                self.stats["soft_err"] = self.stats.get("soft_err", 0) + 1
+                self.soft_edge = None
         out = None
         if self.smooth_key is not None:                                 # bords : correction habituelle ; intérieur : lissée
             try:
@@ -509,6 +519,57 @@ class Beauty:
             keep = np.maximum(self.cloth, np.clip(p, 0, 1))
             out[..., 3] = (out[..., 3].astype(np.float32) * keep + 0.5).astype(np.uint8)
         return out
+
+
+class SoftEdge:
+    """Contour fin et stable (cheveux, oreilles) : la découpe habituelle est rongée de 3 pixels et presque « tout ou
+    rien », donc les pointes des cheveux disparaissent et le bord change d'une image à l'autre (scintillement, liseré
+    gris). Ici, SEULEMENT dans une bande étroite autour du bord habituel, la transparence suit la quantité de vert
+    réellement présente dans chaque pixel (mèche fine = à moitié transparente au lieu d'être coupée ; seulement des
+    pixels foncés ajoutés, jamais le liseré clair que le téléphone dessine autour de la peau), puis elle est
+    lissée dans le temps quand rien ne bouge (le grain de la caméra ne fait plus vibrer le contour ; un vrai mouvement
+    passe tout de suite, sans traînée). Le reste de l'image (intérieur de toi, fond) est exactement comme avant."""
+    OUT, IN = 12, 4          # bande : jusqu'à 12 px à l'extérieur du bord habituel (mèches), 4 px vers l'intérieur
+
+    def __init__(self, EK):
+        self.t0, self.t1 = 0.10 * EK, 0.75 * EK       # sous t0 : opaque ; au-dessus de t1 : fond (le fond mesure ~EK)
+        self.prev = None
+        self.k_out = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * self.OUT + 1, 2 * self.OUT + 1))
+        self.k_in = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * self.IN + 1, 2 * self.IN + 1))
+
+    def __call__(self, rgba):
+        a0 = rgba[..., 3]
+        rows = np.flatnonzero((a0 > 0).any(axis=1))
+        if rows.size == 0:
+            self.prev = None
+            return
+        H, W = a0.shape
+        cols = np.flatnonzero((a0[rows[0]:rows[-1] + 1] > 0).any(axis=0))
+        m = self.OUT + 4
+        y0, y1 = max(0, rows[0] - m), min(H, rows[-1] + 1 + m)
+        x0, x1 = max(0, cols[0] - m), min(W, cols[-1] + 1 + m)
+        a = a0[y0:y1, x0:x1]
+        outer = cv2.dilate((a > 8).astype(np.uint8), self.k_out) > 0
+        inner = cv2.erode((a >= 250).astype(np.uint8), self.k_in) > 0
+        band = outer & ~inner
+        c = rgba[y0:y1, x0:x1, :3].astype(np.float32)
+        ex = c[..., 1] - (c[..., 0] + c[..., 2]) * 0.5                  # vert en trop (même mesure que le retrait du vert)
+        soft = np.clip((self.t1 - ex) / (self.t1 - self.t0), 0.0, 1.0)
+        # le téléphone accentue les contours : un fin liseré clair, peu vert, entoure la peau (oreilles, crâne).
+        # Seuls les pixels FONCÉS (mèches) sont ajoutés à la découpe habituelle : jamais ce liseré clair, ni le mélange
+        # peau / vert du bord des joues (il ferait un trait sombre autour du visage).
+        lum = c[..., 0] * 0.299 + c[..., 1] * 0.587 + c[..., 2] * 0.114
+        soft *= 1.0 - smoothstep(lum, 80.0, 105.0)
+        soft = cv2.GaussianBlur(soft.astype(np.float32), (0, 0), 0.6)
+        key = (y0, y1, x0, x1)
+        if self.prev is not None and self.prev[0] == key:
+            pv = self.prev[1]
+            calm = np.abs(soft - pv) < 0.25                              # pas de mouvement : moyenne avec l'image d'avant
+            soft = np.where(calm, 0.55 * soft + 0.45 * pv, soft).astype(np.float32)
+        self.prev = (key, soft)
+        new = np.where(band, np.maximum(a.astype(np.float32), soft * 255.0), a.astype(np.float32))
+        new = np.where(inner, 255.0, new)
+        rgba[y0:y1, x0:x1, 3] = (new + 0.5).astype(np.uint8)
 
 
 class SteadyPerson:
@@ -632,6 +693,7 @@ def main():
     ap.add_argument("--clean-edges", default="true")
     ap.add_argument("--vert-interieur", default="doux", help="doux = retrait habituel sur les bords, lissé à l'intérieur ; "
                     "plein = partout (ancien comportement)")
+    ap.add_argument("--contour", default="fin", help="fin = contour des cheveux fin et stable (défaut) ; ancien = découpe d'avant")
     ap.add_argument("--models", default=".")
     ap.add_argument("--out", required=True)
     ap.add_argument("--audio-out", default="")
@@ -730,6 +792,11 @@ def main():
         log("Retrait du vert : habituel sur les bords, lissé à l'intérieur (veste, chemise, barbe : même couleur, sans grain)")
     else:
         log("Retrait du vert : plein partout (ancien réglage)")
+    if not sans_vert and str(a.contour).strip().lower() != "ancien":
+        bt.soft_edge = SoftEdge(float(EK))
+        log("Contour : fin et stable (pointes des cheveux gardées, sans scintillement)")
+    elif not sans_vert:
+        log("Contour : découpe d'avant")
     if not sans_vert:
         log("Nettoyage des bords hors du tissu vert : %s" % ("oui" if bt.cloth is not None else "non (tissu sur toute l'image)"))
     pin = subprocess.Popen(cmd_in, stdout=subprocess.PIPE)

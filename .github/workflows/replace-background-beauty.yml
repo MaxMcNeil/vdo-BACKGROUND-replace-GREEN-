@@ -46,6 +46,12 @@ on:
         type: choice
         default: doux
         options: [doux, plein]
+      contour:
+        description: "Contour de tes cheveux et oreilles : fin = mèches gardées, bord stable sans scintillement ni liseré (défaut) ; ancien = découpe d'avant (bord rogné)"
+        required: false
+        type: choice
+        default: fin
+        options: [fin, ancien]
       vitesse:
         description: "⏩ Vitesse de la vidéo (ta voix garde sa hauteur) : 1 = normale (défaut) ; 1.1 = 10 % plus rapide pour un rythme plus vif ; de 0.8 à 1.5"
         required: false
@@ -300,13 +306,14 @@ jobs:
           EYE_COLOR: ${{ github.event.inputs.eye_color }}
           CLEAN: ${{ github.event.inputs.clean_edges }}
           VERT_INT: ${{ github.event.inputs.vert_interieur }}
+          CONTOUR: ${{ github.event.inputs.contour }}
         run: |
           mkdir -p output
           AUDIO=(); [ "$HAS_AUDIO" = "true" ] && AUDIO=(--audio-out "output/chunk_$IDX.wav")
           beauty-venv/bin/python scripts/beauty.py \
             --src "$SRC" --ss "$SS" --len "$LEN" --w "$OW" --h "$OH" --fps "$FPS" --hdr "${HDR:-false}" \
             --bg "$BG" --key "$KEY" --skin 0 --eyes "${EYES:-30}" \
-            --eye-color "${EYE_COLOR:-gris_bleu}" --clean-edges "${CLEAN:-true}" --vert-interieur "${VERT_INT:-doux}" --models models \
+            --eye-color "${EYE_COLOR:-gris_bleu}" --clean-edges "${CLEAN:-true}" --vert-interieur "${VERT_INT:-doux}" --contour "${CONTOUR:-fin}" --models models \
             --out "output/chunk_$IDX.mp4" "${AUDIO[@]}"
           test -s "output/chunk_$IDX.mp4"
           if [ "$HAS_AUDIO" = "true" ]; then test -s "output/chunk_$IDX.wav"; fi

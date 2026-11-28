@@ -95,7 +95,8 @@ jobs:
         uses: actions/checkout@v5
 
       - name: Installer FFmpeg
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+        run: |
+          for i in 1 2 3; do timeout 180 sudo apt-get update -qq || true; timeout 300 sudo apt-get install -y -qq ffmpeg && break; echo "::warning::installation de FFmpeg interrompue (essai $i/3)"; sudo dpkg --configure -a || true; sleep 15; done; command -v ffmpeg >/dev/null || { echo "::error::FFmpeg impossible à installer sur cette machine (relance le job échoué)"; exit 1; }
 
       - name: Préparer les noms de fichiers
         id: files

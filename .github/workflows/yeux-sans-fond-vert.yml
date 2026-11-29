@@ -71,11 +71,11 @@ on:
         default: oui
         options: [oui, non]
       chaine_format:
-        description: "🔗 Chaîne — format de la vidéo MONTÉE : auto = comme ta vidéo · horizontal ou vertical = forcé (le fond vert, lui, ne change pas)"
+        description: "🔗 Chaîne — format de la vidéo MONTÉE : auto = comme ta vidéo · horizontal ou vertical = forcé · les deux = 2 vidéos à publier, une horizontale + une verticale (mode normal et commentaire ; montage environ 2 fois plus long) — le fond vert, lui, ne change pas"
         required: false
         type: choice
         default: auto
-        options: [auto, horizontal, vertical]
+        options: [auto, horizontal, vertical, les deux]
       chaine_recherche:
         description: "🔗 Chaîne — recherche d'articles / vidéos / presse par le Montage : légère (économe, 1 clé Gemini suffit) ou non (seulement tes fichiers de montage-joints)"
         required: false

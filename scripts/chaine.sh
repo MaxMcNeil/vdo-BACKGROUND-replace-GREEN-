@@ -23,8 +23,8 @@ JOINTS="${CHAINE_JOINTS:-montage-joints}"
 FINDER=non   # 🔒 recherche automatique désactivée : tu fournis toi-même articles, vidéos, photos (montage-joints)
 VOIX="$(printf '%s' "${CHAINE_VOIX_STUDIO:-non}" | tr 'A-Z' 'a-z')"
 SHORTS_ST="$(printf '%s' "${CHAINE_SHORTS_SOUS_TITRES:-oui}" | tr 'A-Z' 'a-z')"; [ "$SHORTS_ST" = non ] || SHORTS_ST=oui
-FORMAT="$(printf '%s' "${CHAINE_FORMAT:-auto}" | tr 'A-Z' 'a-z')"   # format de la vidéo MONTÉE (auto / horizontal / vertical)
-case "$FORMAT" in horizontal|vertical) ;; *) FORMAT=auto;; esac
+FORMAT="$(printf '%s' "${CHAINE_FORMAT:-auto}" | tr 'A-Z' 'a-z')"   # format de la vidéo MONTÉE (auto / horizontal / vertical / les deux)
+case "$FORMAT" in horizontal|vertical) ;; *deux*|both) FORMAT="les deux";; *) FORMAT=auto;; esac
 RECH="$(printf '%s' "${CHAINE_RECHERCHE:-légère}" | tr 'A-Z' 'a-z')"   # recherche presse du Montage : légère / non
 case "$RECH" in non|no|false|0) RECH=non;; *) RECH=legere;; esac
 # 🎙 mode du Montage : normal (défaut) / commentaire d'une vidéo (la vidéo commentée est dans montage-joints)

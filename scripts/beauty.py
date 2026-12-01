@@ -434,7 +434,16 @@ class Beauty:
         disk = 1.0 - smoothstep(d, 0.86, 1.0)
         pupil = 1.0 - smoothstep(d, 0.30, 0.44)
         dark = 1.0 - smoothstep(L, Lw * 0.80, Lw * 0.95)                # l'iris est plus sombre que le blanc de l'oeil
-        black = smoothstep(L, 6.0, 14.0)                                # pupille / cils très noirs : intacts
+        # pupille / cils très noirs : intacts. Seuil ADAPTÉ à l'iris : des yeux très foncés (brun presque noir, ombre,
+        # paupières baissées pour lire le prompteur) ont un iris aussi sombre que la pupille — avec un seuil fixe, tout
+        # l'iris était pris pour la pupille et AUCUN oeil n'était recoloré. La pupille reste exclue par sa position
+        # (disque central) et les cils par le contour de la paupière.
+        ring = (d > 0.45) & (d < 0.90) & (lidm > 0.6)
+        Li = float(np.median(L[ring])) if ring.sum() >= 8 else 20.0
+        if Li < 16.0:
+            black = smoothstep(L, max(0.4, Li * 0.25), max(1.5, Li * 0.65))
+        else:
+            black = smoothstep(L, 6.0, 14.0)
         m = disk * lidm * (1.0 - pupil) * dark * black
         if m.max() < 0.05:
             return

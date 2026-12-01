@@ -453,7 +453,7 @@ jobs:
           K = (float(os.environ["KEY_R"]), float(os.environ["KEY_G"]), float(os.environ["KEY_B"]))
           EK = float(os.environ["KEY_EK"])
           THR = float(os.environ["KEY_THR"])
-          def f(r, g, b):
+          def f(r, g, b, borne=True):
               a = 1 - max(g - (r + b) / 2, 0) / EK
               a = min(max(a, 0.4), 1.0)
               if (r + g + b) / 3 > THR:
@@ -461,15 +461,18 @@ jobs:
                   g = min(max((g - (1 - a) * K[1]) / a, 0), 255)
                   b = min(max((b - (1 - a) * K[2]) / a, 0), 255)
               g = min(g, (r + b) / 2)
-              b = min(b, r)
+              if borne:          # bleu ramené au rouge : seulement sur le contour (unmix.cube)
+                  b = min(b, r)
               return r, g, b
-          with open("unmix.cube", "w") as o:
-              o.write('TITLE "unmix"\nLUT_3D_SIZE %d\n' % N)
-              for bi in range(N):
-                  for gi in range(N):
-                      for ri in range(N):
-                          r, g, b = f(ri * 255 / (N - 1), gi * 255 / (N - 1), bi * 255 / (N - 1))
-                          o.write("%.5f %.5f %.5f\n" % (r / 255, g / 255, b / 255))
+          # unmix.cube = réglage d'origine (contour) ; unmix_bleu.cube = vêtements bleus gardés bleus (sur toi)
+          for nom, borne in (("unmix.cube", True), ("unmix_bleu.cube", False)):
+              with open(nom, "w") as o:
+                  o.write('TITLE "unmix"\nLUT_3D_SIZE %d\n' % N)
+                  for bi in range(N):
+                      for gi in range(N):
+                          for ri in range(N):
+                              r, g, b = f(ri * 255 / (N - 1), gi * 255 / (N - 1), bi * 255 / (N - 1), borne)
+                              o.write("%.5f %.5f %.5f\n" % (r / 255, g / 255, b / 255))
           PY
           python3 mklut.py
           test -s unmix.cube

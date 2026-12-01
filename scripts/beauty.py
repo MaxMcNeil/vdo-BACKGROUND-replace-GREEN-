@@ -45,8 +45,10 @@ def log(msg):
 
 
 # ---------------------------------------------------------------- dé-mélange du vert (identique à mklut.py des autres workflows)
-def build_unmix_table(K, EK, THR):
+def build_unmix_table(K, EK, THR, bleu_borne=True):
     """Table complète des 256^3 couleurs, même formule que unmix.cube.
+    bleu_borne=False : le bleu n'est PAS ramené au niveau du rouge (vêtements bleus gardés bleus) — utilisé partout où
+    la découpe est pleine (toi) ; la version bornée ne sert qu'aux pixels du bord (reflet cyan du tissu vert).
     Indexée par l'entier 32 bits d'un pixel RGBA (r | g<<8 | b<<16) ; renvoie le pixel corrigé dans le même format."""
     tab = np.empty((256, 256, 256), np.uint32)                           # index [b, g, r]
     b, g = np.meshgrid(np.arange(256, dtype=np.float32), np.arange(256, dtype=np.float32), indexing="ij")
@@ -59,7 +61,8 @@ def build_unmix_table(K, EK, THR):
         gg = np.where(bright, np.clip((g - (1 - a) * K[1]) / a, 0, 255), g)
         bb = np.where(bright, np.clip((b - (1 - a) * K[2]) / a, 0, 255), b)
         gg = np.minimum(gg, (rr + bb) / 2.0)
-        bb = np.minimum(bb, rr)
+        if bleu_borne:
+            bb = np.minimum(bb, rr)
         tab[:, :, r0] = (np.round(rr).astype(np.uint32) | (np.round(gg).astype(np.uint32) << 8)
                          | (np.round(bb).astype(np.uint32) << 16))
     return tab.reshape(-1)
@@ -86,7 +89,9 @@ def unmix_smooth(rgb, K, EK, THR):
     # plafonds du vert (et du cyan) : corrections calculées sur l'image lissée, appliquées en douceur
     cs = cv2.GaussianBlur(cv2.resize(c, (hw, hh), interpolation=cv2.INTER_AREA), (0, 0), 1.5)
     dg = np.maximum(cs[..., 1] - (cs[..., 0] + cs[..., 2]) * 0.5, 0.0)
-    db = np.maximum(cs[..., 2] - cs[..., 0], 0.0)
+    # (plus de « bleu ramené au niveau du rouge » à l'intérieur : une chemise bleu ciel devenait verte / kaki — le
+    #  reflet du tissu vert est déjà retiré par le dé-mélange et la borne du vert ; le bleu VRAI des vêtements reste)
+    db = np.zeros_like(dg)
     z = np.zeros((H, W), np.float32)
     c -= cv2.merge([z, cv2.resize(dg, (W, H), interpolation=cv2.INTER_LINEAR),
                     cv2.resize(db, (W, H), interpolation=cv2.INTER_LINEAR)])
@@ -123,10 +128,23 @@ def apply_unmix_split(tab, rgba, K, EK, THR, W, H):
     return full
 
 
+TAB_BLEU = None   # table « bleu gardé » (pixels pleins) ; None = ancienne table partout
+
+
 def apply_unmix(tab, rgba):
-    """rgba : image HxWx4 uint8 contiguë. Renvoie une nouvelle image RGBA (alpha conservé)."""
+    """rgba : image HxWx4 uint8 contiguë. Renvoie une nouvelle image RGBA (alpha conservé).
+    Pixels pleins (toi, alpha ≥ 250) : bleu gardé (TAB_BLEU) ; pixels du bord (alpha < 250) : bleu borné, comme avant
+    (le reflet cyan du tissu vert disparaît du contour)."""
     v = rgba.view(np.uint32)[..., 0]
-    out = tab[v & 0x00FFFFFF] | (v & 0xFF000000)
+    c = v & 0x00FFFFFF
+    if TAB_BLEU is None:
+        out = tab[c]
+    else:
+        out = TAB_BLEU[c]
+        bord = rgba[..., 3] < 250
+        if bord.any():
+            out[bord] = tab[c[bord]]
+    out = out | (v & 0xFF000000)
     return out.view(np.uint8).reshape(rgba.shape)
 
 
@@ -693,6 +711,8 @@ def main():
     ap.add_argument("--clean-edges", default="true")
     ap.add_argument("--vert-interieur", default="doux", help="doux = retrait habituel sur les bords, lissé à l'intérieur ; "
                     "plein = partout (ancien comportement)")
+    ap.add_argument("--bleu", default="garde", help="garde = vêtements bleus gardés bleus (défaut) ; ancien = bleu ramené "
+                    "au rouge partout (réglage d'avant)")
     ap.add_argument("--contour", default="fin", help="fin = contour des cheveux fin et stable (défaut) ; ancien = découpe d'avant")
     ap.add_argument("--models", default=".")
     ap.add_argument("--out", required=True)
@@ -736,6 +756,10 @@ def main():
 
     t0 = time.time()
     tab = None if sans_vert else build_unmix_table(K, float(EK), float(THR))
+    global TAB_BLEU
+    if tab is not None and str(a.bleu).strip().lower() != "ancien":
+        TAB_BLEU = build_unmix_table(K, float(EK), float(THR), bleu_borne=False)
+        log("Couleurs : vêtements bleus gardés bleus (bleu borné seulement sur le contour)")
     if tab is not None:
         log("Table de dé-mélange prête (%.1f s)" % (time.time() - t0))
 

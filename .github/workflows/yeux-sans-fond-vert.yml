@@ -28,14 +28,14 @@ on:
         required: false
         default: ''
       eye_strength:
-        description: "Yeux : 0 = désactivé (yeux naturels), 30 = discret (défaut), 80 = marqué, 100 = maximum"
+        description: "Yeux : 0 = désactivé (yeux naturels), 30 = discret, 45 = bleu clair visible (défaut), 80 = marqué, 100 = maximum"
         required: false
-        default: '30'
+        default: '45'
       eye_color:
         description: 'Couleur des yeux'
         required: false
         type: choice
-        default: gris_bleu
+        default: bleu_clair
         options: [gris_bleu, bleu_clair, bleu_intense, vert]
       vitesse:
         description: "⏩ Vitesse de la vidéo (ta voix garde sa hauteur) : 1 = normale (défaut) ; 1.1 = 10 % plus rapide pour un rythme plus vif ; de 0.8 à 1.5"
@@ -272,7 +272,7 @@ jobs:
           AUDIO=(); [ "$HAS_AUDIO" = "true" ] && AUDIO=(--audio-out "output/chunk_$IDX.wav")
           beauty-venv/bin/python scripts/beauty.py \
             --src "$SRC" --ss "$SS" --len "$LEN" --w "$OW" --h "$OH" --fps "$FPS" --hdr "${HDR:-false}" \
-            --sans-vert true --skin 0 --eyes "${EYES:-30}" --eye-color "${EYE_COLOR:-gris_bleu}" --models models \
+            --sans-vert true --skin 0 --eyes "${EYES:-45}" --eye-color "${EYE_COLOR:-bleu_clair}" --models models \
             --out "output/chunk_$IDX.mp4" "${AUDIO[@]}"
           test -s "output/chunk_$IDX.mp4"
           if [ "$HAS_AUDIO" = "true" ]; then test -s "output/chunk_$IDX.wav"; fi

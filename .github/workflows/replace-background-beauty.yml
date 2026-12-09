@@ -26,14 +26,14 @@ on:
         required: false
         default: ''
       eye_strength:
-        description: "Yeux : 0 = désactivé (yeux naturels), 30 = discret (défaut), 80 = marqué, 100 = maximum"
+        description: "Yeux : 0 = désactivé (yeux naturels), 30 = discret, 45 = bleu clair visible (défaut), 80 = marqué, 100 = maximum"
         required: false
-        default: '30'
+        default: '45'
       eye_color:
         description: 'Couleur des yeux'
         required: false
         type: choice
-        default: gris_bleu
+        default: bleu_clair
         options: [gris_bleu, bleu_clair, bleu_intense, vert]
       clean_edges:
         description: 'Remplacer aussi le mur / plafond visibles autour du tissu vert'
@@ -312,8 +312,8 @@ jobs:
           AUDIO=(); [ "$HAS_AUDIO" = "true" ] && AUDIO=(--audio-out "output/chunk_$IDX.wav")
           beauty-venv/bin/python scripts/beauty.py \
             --src "$SRC" --ss "$SS" --len "$LEN" --w "$OW" --h "$OH" --fps "$FPS" --hdr "${HDR:-false}" \
-            --bg "$BG" --key "$KEY" --skin 0 --eyes "${EYES:-30}" \
-            --eye-color "${EYE_COLOR:-gris_bleu}" --clean-edges "${CLEAN:-true}" --vert-interieur "${VERT_INT:-doux}" --contour "${CONTOUR:-fin}" --models models \
+            --bg "$BG" --key "$KEY" --skin 0 --eyes "${EYES:-45}" \
+            --eye-color "${EYE_COLOR:-bleu_clair}" --clean-edges "${CLEAN:-true}" --vert-interieur "${VERT_INT:-doux}" --contour "${CONTOUR:-fin}" --models models \
             --out "output/chunk_$IDX.mp4" "${AUDIO[@]}"
           test -s "output/chunk_$IDX.mp4"
           if [ "$HAS_AUDIO" = "true" ]; then test -s "output/chunk_$IDX.wav"; fi

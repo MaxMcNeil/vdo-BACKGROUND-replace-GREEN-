@@ -715,8 +715,8 @@ def main():
     ap.add_argument("--sans-vert", default="false", help="true = vidéo SANS fond vert : seuls les yeux changent, "
                     "tout le reste de l'image est gardé tel quel (aucun détourage, aucun fond, couleurs d'origine)")
     ap.add_argument("--skin", default="60")
-    ap.add_argument("--eyes", default="30")
-    ap.add_argument("--eye-color", default="gris_bleu")
+    ap.add_argument("--eyes", default="45")
+    ap.add_argument("--eye-color", default="bleu_clair")
     ap.add_argument("--clean-edges", default="true")
     ap.add_argument("--vert-interieur", default="doux", help="doux = retrait habituel sur les bords, lissé à l'intérieur ; "
                     "plein = partout (ancien comportement)")
@@ -736,7 +736,7 @@ def main():
         except ValueError:
             log("::warning::Valeur '%s' non comprise : %s utilisé." % (txt, default))
             return float(default)
-    a.skin, a.eyes = num(a.skin, 60), num(a.eyes, 30)
+    a.skin, a.eyes = num(a.skin, 60), num(a.eyes, 45)
     sans_vert = str(a.sans_vert).strip().lower() == "true"
     if sans_vert:
         R = G = B = 0

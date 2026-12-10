@@ -116,9 +116,15 @@ try:
     pv = float(preview) if preview else 0.0
 except ValueError:
     pv = 0.0
+try:   # début de la vidéo ignoré (ex. 2 s d'écran du live encore incrusté) : rien d'autre ne change
+    debut = min(max(float((os.environ.get("DEBUT") or "0").replace(",", ".")), 0.0), max(dur - 5.0, 0.0))
+except ValueError:
+    debut = 0.0
+if debut > 0:
+    print("Début ignoré : %.1f premières secondes" % debut)
 if pv > 0:
-    total = min(pv, dur)
-    include = [{"idx": 0, "ss": 0.0, "len": round(total, 3)}]
+    total = min(pv, dur - debut)
+    include = [{"idx": 0, "ss": round(debut, 3), "len": round(total, 3)}]
     print("Test rapide : %.1f premières secondes" % total)
 else:
     total = dur
@@ -133,7 +139,8 @@ else:
             L = dur + 1.0
     L = max(L, dur / 250.0)               # jamais plus de 256 morceaux (limite GitHub)
     L = max(1, round(L * fps_val)) / fps_val   # nombre entier d'images par morceau : pas de décalage son / image
-    include, start, idx = [], 0.0, 0
+    include, start, idx = [], debut, 0
+    total = dur - debut
     while start < dur - 0.05:
         ln = min(L, dur - start)
         include.append({"idx": idx, "ss": round(start, 6), "len": round(ln, 6)})

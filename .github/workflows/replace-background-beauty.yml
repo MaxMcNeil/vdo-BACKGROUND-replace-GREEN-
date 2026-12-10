@@ -74,6 +74,10 @@ on:
         type: choice
         default: auto
         options: [auto, plateau horizontal]
+      debut:
+        description: "⏮ Ignorer les N premières secondes de la vidéo (ex. 2). Vide = depuis le début"
+        required: false
+        default: ''
       key_color:
         description: 'Couleur du fond vert en hex (ex: 139D74). Vide = mesure automatique'
         required: false
@@ -178,6 +182,7 @@ jobs:
           CHAINE_MODE: ${{ github.event.inputs.chaine_mode }}
           CHAINE_HABILLAGE_V: ${{ github.event.inputs.chaine_habillage_vertical }}
           PREVIEW: ${{ github.event.inputs.preview_seconds }}
+          DEBUT: ${{ github.event.inputs.debut }}
           RCLONE_CONFIG_CONTENT: ${{ secrets.RCLONE_CONFIG }}
           CHAINE_JETON_CONFIGURE: ${{ (vars.CHAINE_APP_ID != '' && secrets.CHAINE_APP_KEY != '') || secrets.CHAINE_TOKEN != '' }}
         run: |

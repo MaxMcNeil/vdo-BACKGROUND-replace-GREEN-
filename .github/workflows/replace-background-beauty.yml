@@ -68,6 +68,12 @@ on:
           - day
           - night
         default: 'day'
+      cadre:
+        description: "🎬 Cadre : auto = comme ta vidéo · plateau horizontal = ta vidéo VERTICALE (live) devient une vraie vidéo horizontale 16:9 : toi en entier au centre du décor, aucun flou sur les côtés (pour les Premières tirées d'un live)"
+        required: false
+        type: choice
+        default: auto
+        options: [auto, plateau horizontal]
       key_color:
         description: 'Couleur du fond vert en hex (ex: 139D74). Vide = mesure automatique'
         required: false
@@ -135,6 +141,7 @@ jobs:
       vertical: ${{ steps.plan.outputs.vertical }}
       out_w: ${{ steps.plan.outputs.out_w }}
       out_h: ${{ steps.plan.outputs.out_h }}
+      studio: ${{ steps.plan.outputs.studio }}
       hdr: ${{ steps.plan.outputs.hdr }}
       out_name: ${{ steps.plan.outputs.out_name }}
       mode: ${{ steps.src.outputs.mode }}
@@ -163,7 +170,10 @@ jobs:
         env:
           CHAINE_VOIX_STUDIO: ${{ github.event.inputs.chaine_voix_studio }}
           CHAINE_SHORTS_SOUS_TITRES: ${{ github.event.inputs.chaine_shorts_sous_titres }}
-          CHAINE_FORMAT: ${{ github.event.inputs.chaine_format }}
+          CHAINE_FORMAT: ${{ github.event.inputs.cadre == 'plateau horizontal' && 'horizontal' || github.event.inputs.chaine_format }}
+          # plateau horizontal (Première tirée d'un live) : pas de Shorts (déjà faits) et ton dossier montage-joints n'est jamais touché
+          CHAINE_SHORTS: ${{ github.event.inputs.cadre == 'plateau horizontal' && 'non' || 'oui' }}
+          CHAINE_JOINTS: ${{ github.event.inputs.cadre == 'plateau horizontal' && 'lives-joints' || '' }}
           CHAINE_RECHERCHE: ${{ github.event.inputs.chaine_recherche }}
           CHAINE_MODE: ${{ github.event.inputs.chaine_mode }}
           CHAINE_HABILLAGE_V: ${{ github.event.inputs.chaine_habillage_vertical }}
@@ -202,17 +212,23 @@ jobs:
           KEY_OVERRIDE: ${{ github.event.inputs.key_color }}
           PREVIEW: ${{ github.event.inputs.preview_seconds }}
           CHUNK_MINUTES: ${{ github.event.inputs.chunk_minutes }}
+          CADRE: ${{ github.event.inputs.cadre }}
           BGH: ${{ github.event.inputs.fond == 'night' && 'background-night.jpg' || 'background.jpg' }}
           BGV: ${{ github.event.inputs.fond == 'night' && 'background-night-vertical.jpg' || 'background-vertical.jpg' }}
         run: |
           python3 scripts/beauty_plan.py
-          if [ "$(grep '^vertical=' "$GITHUB_OUTPUT" | tail -1 | cut -d= -f2)" = "true" ]; then
+          STUDIO=""
+          if [ "$(grep '^vertical=' "$GITHUB_OUTPUT" | tail -1 | cut -d= -f2)" = "true" ] && [ "$CADRE" = "plateau horizontal" ]; then
+            BG="input/${BGH:-background.jpg}"; STUDIO=1920x1080
+            echo "Cadre : plateau horizontal → ta vidéo verticale devient une vraie vidéo 16:9 (toi au centre du décor)"
+          elif [ "$(grep '^vertical=' "$GITHUB_OUTPUT" | tail -1 | cut -d= -f2)" = "true" ]; then
             BG="input/${BGV:-background-vertical.jpg}"
           else
             BG="input/${BGH:-background.jpg}"
           fi
           test -f "$BG" || { echo "::error::Image de fond introuvable : $BG"; exit 1; }
           echo "bg=$BG" >> "$GITHUB_OUTPUT"
+          echo "studio=$STUDIO" >> "$GITHUB_OUTPUT"
 
       - name: Vérifier la place sur Google Drive (avant le traitement)
         # le résultat ira sur Drive (chaîne, source Drive ou dossier « dest ») : on s'arrête tout de suite s'il manque
@@ -301,6 +317,7 @@ jobs:
           OH: ${{ needs.prepare.outputs.out_h }}
           HDR: ${{ needs.prepare.outputs.hdr }}
           BG: ${{ needs.prepare.outputs.bg }}
+          STUDIO: ${{ needs.prepare.outputs.studio }}
           HAS_AUDIO: ${{ needs.prepare.outputs.has_audio }}
           EYES: ${{ github.event.inputs.eye_strength }}
           EYE_COLOR: ${{ github.event.inputs.eye_color }}
@@ -313,7 +330,7 @@ jobs:
           beauty-venv/bin/python scripts/beauty.py \
             --src "$SRC" --ss "$SS" --len "$LEN" --w "$OW" --h "$OH" --fps "$FPS" --hdr "${HDR:-false}" \
             --bg "$BG" --key "$KEY" --skin 0 --eyes "${EYES:-45}" \
-            --eye-color "${EYE_COLOR:-bleu_clair}" --clean-edges "${CLEAN:-true}" --vert-interieur "${VERT_INT:-doux}" --contour "${CONTOUR:-fin}" --models models \
+            --eye-color "${EYE_COLOR:-bleu_clair}" --clean-edges "${CLEAN:-true}" --vert-interieur "${VERT_INT:-doux}" --contour "${CONTOUR:-fin}" --models models ${STUDIO:+--studio "$STUDIO"} \
             --out "output/chunk_$IDX.mp4" "${AUDIO[@]}"
           test -s "output/chunk_$IDX.mp4"
           if [ "$HAS_AUDIO" = "true" ]; then test -s "output/chunk_$IDX.wav"; fi
@@ -529,7 +546,10 @@ jobs:
         env:
           CHAINE_VOIX_STUDIO: ${{ github.event.inputs.chaine_voix_studio }}
           CHAINE_SHORTS_SOUS_TITRES: ${{ github.event.inputs.chaine_shorts_sous_titres }}
-          CHAINE_FORMAT: ${{ github.event.inputs.chaine_format }}
+          CHAINE_FORMAT: ${{ github.event.inputs.cadre == 'plateau horizontal' && 'horizontal' || github.event.inputs.chaine_format }}
+          # plateau horizontal (Première tirée d'un live) : pas de Shorts (déjà faits) et ton dossier montage-joints n'est jamais touché
+          CHAINE_SHORTS: ${{ github.event.inputs.cadre == 'plateau horizontal' && 'non' || 'oui' }}
+          CHAINE_JOINTS: ${{ github.event.inputs.cadre == 'plateau horizontal' && 'lives-joints' || '' }}
           CHAINE_RECHERCHE: ${{ github.event.inputs.chaine_recherche }}
           CHAINE_MODE: ${{ github.event.inputs.chaine_mode }}
           CHAINE_HABILLAGE_V: ${{ github.event.inputs.chaine_habillage_vertical }}

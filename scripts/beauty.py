@@ -727,6 +727,8 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--audio-out", default="")
     ap.add_argument("--preset", default="slow")
+    ap.add_argument("--studio", default="", help="LxH (ex. 1920x1080) : vidéo VERTICALE posée en entier, à pleine hauteur, "
+                    "sur le décor horizontal → vraie vidéo horizontale (jamais de flou sur les côtés)")
     ap.add_argument("--debug-frames", default="", help="dossier : enregistre quelques images avant/après")
     a = ap.parse_args()
 
@@ -795,6 +797,20 @@ def main():
               "-f", "rawvideo", "-pix_fmt", "rgba", "-"]
     fc_out = ("[1:v]scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,setsar=1[bg];"
               "[0:v]setsar=1[fg];[bg][fg]overlay=shortest=1:format=auto[out]") % (W, H, W, H)
+    studio_ramp = None
+    if a.studio and not sans_vert:
+        # PLATEAU HORIZONTAL : toi (détouré) à pleine hauteur au centre du décor 16:9. Les bords de ton image verticale
+        # sont fondus sur 4 % (un reste de mur ou de plafond ne fait jamais de cadre visible).
+        SW, SH = [int(v) for v in a.studio.lower().split("x")]
+        fw = int(round(W * SH / H / 2.0)) * 2
+        e = max(4, int(W * 0.04))            # fondu des bords, appliqué sur ton image (voir boucle)
+        rx = np.minimum(1.0, np.minimum(np.arange(W) + 0.5, W - np.arange(W) - 0.5) / e)
+        ry = np.minimum(1.0, (np.arange(H) + 0.5) / e)
+        studio_ramp = np.ascontiguousarray((np.outer(ry, rx) * 255.0 + 0.5).astype(np.uint8))
+        fc_out = ("[1:v]scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,setsar=1[bg];"
+                  "[0:v]scale=%d:%d:flags=lanczos,setsar=1[fg];[bg][fg]overlay=x=%d:y=0:shortest=1:format=auto[out]") % (
+            SW, SH, SW, SH, fw, SH, (SW - fw) // 2)
+        log("Plateau horizontal : toi à pleine hauteur au centre du décor %dx%d (aucun flou)" % (SW, SH))
     cmd_out = ["ffmpeg", "-v", "error", "-y",
                "-f", "rawvideo", "-pix_fmt", "rgba", "-s", "%dx%d" % (W, H), "-framerate", a.fps, "-i", "-",
                "-framerate", a.fps, "-loop", "1", "-i", a.bg,
@@ -855,6 +871,9 @@ def main():
                 if n < 3 or n % 500 == 0:
                     log("::warning::Image %d non retouchée (%s)" % (n, str(e)[:150]))
                 res = fr.copy() if tab is None else apply_unmix(tab, fr)
+            if studio_ramp is not None:
+                res = np.ascontiguousarray(res)
+                res[..., 3] = cv2.multiply(res[..., 3], studio_ramp, scale=1.0 / 255.0)
             pout.stdin.write(np.ascontiguousarray(res).tobytes())
             if dbg and n % max(1, int(round(fps * 2))) == 0:
                 cv2.imwrite(os.path.join(dbg, "f%05d_avant.jpg" % n), cv2.cvtColor(fr[..., :3], cv2.COLOR_RGB2BGR))

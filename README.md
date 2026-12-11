@@ -99,7 +99,7 @@ Si le tissu vert ne remplit pas toute l'image (mur blanc visible sur les côtés
 Le détourage par teinte rendait à moitié transparents une **chemise bleu ciel** ou un tissu clair (≈ 65 % d'opacité) :
 le décor passait à travers (chemise grise ou kaki, veste « fantôme »). Maintenant : **tout pixel qui n'est pas vert
 reste 100 % opaque**, et l'intérieur de ta silhouette est plein (sauf un vrai trou qui montre le vert, entre le bras et
-le corps). Les pointes des cheveux restent fines. Variable de secours : `GARDE_OPAQUE=non` (ancien comportement).
+le corps). Les pointes des cheveux restent fines.
 
 ## Réglages automatiques
 

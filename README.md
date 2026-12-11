@@ -59,6 +59,23 @@ Le workflow lit les dimensions de la vidéo (rotation des téléphones comprise)
 
 Dans tous les cas, l'image de fond est **recadrée au centre** pour remplir l'écran, sans jamais l'étirer : pour la verticale, utilise une image de fond **au format portrait**.
 
+### 🎬 Cadre « plateau horizontal » (workflow Beauté, depuis le 10/12/2026)
+
+Champ **`cadre`** : `auto` (défaut, comme ta vidéo) ou **`plateau horizontal`** : une vidéo **verticale** (ton live)
+devient une vraie vidéo **16:9** (1920×1080) — toi détouré, à pleine hauteur, au centre du **décor horizontal**, bords
+de ton image fondus sur 4 % ; jamais de flou sur les côtés. C'est le cadre utilisé automatiquement pour les Premières
+tirées d'un live. Avec **enchainer** coché, il envoie aussi au Montage : format horizontal, mode plateau (toujours dans
+ton cadre + cartes), **pas de Shorts**, dossier `lives-joints` (ton `montage-joints` n'est jamais touché).
+
+Champ **`debut`** : ignore les N premières secondes de la vidéo (ex. `2` pour sauter l'écran du live encore présent au
+début d'un passage). Vide = depuis le début.
+
+Exemple Termux (reportage d'un live, déjà fait automatiquement après chaque live FR) :
+```
+gh workflow run replace-background-beauty.yml -R MaxMcNeil/vdo-BACKGROUND-replace-GREEN- \
+  -f source=<lien de la vidéo> -f cadre="plateau horizontal" -f enchainer=true
+```
+
 ## Cadence et HDR
 
 - **Cadence d'images** : le résultat garde celle de la vidéo d'origine (24, 25, 30, 50, 60 i/s, ou les variantes 29,97 / 23,976). Une cadence variable (téléphone) est ramenée à une cadence constante.
@@ -76,6 +93,13 @@ Si le tissu vert ne remplit pas toute l'image (mur blanc visible sur les côtés
 - `doux` (défaut) : sur le **contour** (bords, zones semi-transparentes), le retrait du reflet vert est exactement celui d'avant. À **l'intérieur** (veste, chemise, barbe), la même correction est calculée sur une image adoucie : même couleur qu'avant, mais le grain de la caméra n'est plus amplifié (fini le grésillement sur les tissus gris-vert).
 - `plein` : ancien réglage partout.
 - En cas de problème avec `doux`, la vidéo est automatiquement refaite avec `plein` (message dans le journal).
+
+## Découpe : jamais de vêtement transparent (depuis le 11/12/2026, tous les workflows)
+
+Le détourage par teinte rendait à moitié transparents une **chemise bleu ciel** ou un tissu clair (≈ 65 % d'opacité) :
+le décor passait à travers (chemise grise ou kaki, veste « fantôme »). Maintenant : **tout pixel qui n'est pas vert
+reste 100 % opaque**, et l'intérieur de ta silhouette est plein (sauf un vrai trou qui montre le vert, entre le bras et
+le corps). Les pointes des cheveux restent fines. Variable de secours : `GARDE_OPAQUE=non` (ancien comportement).
 
 ## Réglages automatiques
 

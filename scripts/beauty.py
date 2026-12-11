@@ -98,6 +98,35 @@ def unmix_smooth(rgb, K, EK, THR):
     return cv2.convertScaleAbs(np.maximum(c, 0.0))                     # arrondi + bornage 0..255 -> uint8
 
 
+def opaque_non_vert(rgba):
+    """Un pixel qui n'est PAS vert n'est jamais transparent. Le chromakey (distance de teinte seule) rendait à moitié
+    transparents une chemise bleu ciel ou un tissu clair (alpha ~65 %) : le décor passait à travers → chemise grise /
+    kaki, contours « fondus ». Ici : vert en trop = G − max(R, B). ≤ 4 → opaque ; ≥ 14 → découpe du chromakey inchangée
+    (fond vert, mèches de cheveux mélangées au vert). Pixels très sombres (ombres du tissu) : jamais touchés."""
+    c = rgba[..., :3].astype(np.int32)
+    ex = c[..., 1] - np.maximum(c[..., 0], c[..., 2])
+    lum = (c[..., 0] * 77 + c[..., 1] * 150 + c[..., 2] * 29) >> 8
+    g = np.clip((14 - ex) * 25.5, 0, 255)
+    g = np.where(lum > 28, g, 0).astype(np.uint8)
+    out = np.array(rgba, copy=True)
+    al = np.maximum(out[..., 3], g)
+    # INTÉRIEUR de ta silhouette (veste rayée sombre, ombres des plis) : plein, sauf un vrai trou qui montre le vert
+    # (entre le bras et le corps). Le fond = la zone transparente reliée au bord de l'image.
+    H, W = al.shape
+    solid = (al >= 100).astype(np.uint8)
+    ff = np.zeros((H + 2, W + 2), np.uint8)
+    fond = 1 - solid
+    for (x, y) in ((0, 0), (W - 1, 0), (W // 2, 0), (0, H // 3), (W - 1, H // 3)):
+        if fond[y, x]:
+            cv2.floodFill(fond, ff, (x, y), 2)
+    plein = (fond != 2).astype(np.uint8)                                # toi + tes trous intérieurs
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * max(3, W // 120) + 1,) * 2)
+    coeur = cv2.erode(plein, k) > 0                                     # loin du contour : les cheveux restent fins
+    al[coeur & (ex < 25)] = 255
+    out[..., 3] = al
+    return out
+
+
 def edge_weight(alpha, W, H):
     """1 = bord de la découpe (contour, cheveux, zones semi-transparentes) -> retrait du vert habituel, plein ;
     0 = intérieur de la personne -> retrait lissé. Transition progressive sur ~1,2 % de la taille de l'image."""
@@ -848,6 +877,9 @@ def main():
         log("Contour : découpe d'avant")
     if not sans_vert:
         log("Nettoyage des bords hors du tissu vert : %s" % ("oui" if bt.cloth is not None else "non (tissu sur toute l'image)"))
+    garde_opaque = (os.environ.get("GARDE_OPAQUE") or "oui").strip().lower() != "non"
+    if tab is not None and garde_opaque:
+        log("Découpe : tout ce qui n'est pas vert reste opaque (chemise bleu ciel, tissus clairs jamais transparents)")
     pin = subprocess.Popen(cmd_in, stdout=subprocess.PIPE)
     pout = subprocess.Popen(cmd_out, stdin=subprocess.PIPE)
     fsize = W * H * 4
@@ -865,6 +897,8 @@ def main():
             if len(buf) < fsize:
                 break
             fr = np.frombuffer(buf, np.uint8).reshape(H, W, 4)
+            if tab is not None and garde_opaque:
+                fr = opaque_non_vert(fr)
             try:
                 res = bt.process(fr, n, tab)
             except Exception as e:                                      # une image difficile ne bloque jamais la vidéo

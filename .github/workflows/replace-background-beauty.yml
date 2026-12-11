@@ -177,6 +177,7 @@ jobs:
           CHAINE_FORMAT: ${{ github.event.inputs.cadre == 'plateau horizontal' && 'horizontal' || github.event.inputs.chaine_format }}
           # plateau horizontal (Première tirée d'un live) : pas de Shorts (déjà faits) et ton dossier montage-joints n'est jamais touché
           CHAINE_SHORTS: ${{ github.event.inputs.cadre == 'plateau horizontal' && 'non' || 'oui' }}
+          CHAINE_PLATEAU: ${{ github.event.inputs.cadre == 'plateau horizontal' && 'oui' || 'non' }}
           CHAINE_JOINTS: ${{ github.event.inputs.cadre == 'plateau horizontal' && 'lives-joints' || '' }}
           CHAINE_RECHERCHE: ${{ github.event.inputs.chaine_recherche }}
           CHAINE_MODE: ${{ github.event.inputs.chaine_mode }}
@@ -554,6 +555,7 @@ jobs:
           CHAINE_FORMAT: ${{ github.event.inputs.cadre == 'plateau horizontal' && 'horizontal' || github.event.inputs.chaine_format }}
           # plateau horizontal (Première tirée d'un live) : pas de Shorts (déjà faits) et ton dossier montage-joints n'est jamais touché
           CHAINE_SHORTS: ${{ github.event.inputs.cadre == 'plateau horizontal' && 'non' || 'oui' }}
+          CHAINE_PLATEAU: ${{ github.event.inputs.cadre == 'plateau horizontal' && 'oui' || 'non' }}
           CHAINE_JOINTS: ${{ github.event.inputs.cadre == 'plateau horizontal' && 'lives-joints' || '' }}
           CHAINE_RECHERCHE: ${{ github.event.inputs.chaine_recherche }}
           CHAINE_MODE: ${{ github.event.inputs.chaine_mode }}

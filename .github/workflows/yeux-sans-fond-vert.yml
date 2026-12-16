@@ -267,12 +267,13 @@ jobs:
           HAS_AUDIO: ${{ needs.prepare.outputs.has_audio }}
           EYES: ${{ github.event.inputs.eye_strength }}
           EYE_COLOR: ${{ github.event.inputs.eye_color }}
+          PEAU: ${{ vars.BEAUTE_PEAU }}   # vide = douce (orange excessif adouci) ; « garde » = couleurs d'origine
         run: |
           mkdir -p output
           AUDIO=(); [ "$HAS_AUDIO" = "true" ] && AUDIO=(--audio-out "output/chunk_$IDX.wav")
           beauty-venv/bin/python scripts/beauty.py \
             --src "$SRC" --ss "$SS" --len "$LEN" --w "$OW" --h "$OH" --fps "$FPS" --hdr "${HDR:-false}" \
-            --sans-vert true --skin 0 --eyes "${EYES:-45}" --eye-color "${EYE_COLOR:-bleu_clair}" --models models \
+            --sans-vert true --skin 0 --eyes "${EYES:-45}" --eye-color "${EYE_COLOR:-bleu_clair}" --models models --peau "${PEAU:-douce}" \
             --out "output/chunk_$IDX.mp4" "${AUDIO[@]}"
           test -s "output/chunk_$IDX.mp4"
           if [ "$HAS_AUDIO" = "true" ]; then test -s "output/chunk_$IDX.wav"; fi

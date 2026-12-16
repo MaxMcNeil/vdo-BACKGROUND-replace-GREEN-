@@ -35,6 +35,26 @@ except ImportError:                     # repli : copie identique
         vf += "setpts=PTS-STARTPTS,"
         return args, vf
 
+# peau trop orange (webcam / DroidCam, balance des blancs automatique sous lampe chaude) : seules les teintes
+# orangées très saturées sont ramenées vers une saturation naturelle ; bleus (chemise), blancs et gris intacts
+_H = np.arange(256, dtype=np.float32)
+_HW = np.clip(np.minimum((_H - 0.0) / 4.0, (26.0 - _H) / 6.0), 0.0, 1.0)          # teinte orange 0..26 (OpenCV 0..180)
+_HW[170:181] = np.clip((_H[170:181] - 170.0) / 6.0, 0.0, 1.0)                     # rouge-orangé qui reboucle
+_S = np.arange(256, dtype=np.float32)
+_SN = np.where(_S > 95.0, 95.0 + (_S - 95.0) * 0.40, _S)                            # 151 -> 117, 189 -> 133
+
+
+def peau_douce(out):
+    """Désature uniquement l'orange excessif (image RGB(A) uint8, modifiée sur place)."""
+    rgb = np.ascontiguousarray(out[..., :3])
+    hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
+    h, sat, v = cv2.split(hsv)
+    w = _HW[h]
+    ns = sat.astype(np.float32) + (_SN[sat] - sat.astype(np.float32)) * w
+    hsv = cv2.merge([h, np.clip(ns + 0.5, 0, 255).astype(np.uint8), v])
+    out[..., :3] = cv2.cvtColor(hsv, cv2.COLOR_HSV2RGB)
+
+
 def smoothstep(x, a, b):
     t = np.clip((x - a) / float(b - a), 0.0, 1.0)
     return t * t * (3.0 - 2.0 * t)
@@ -249,6 +269,7 @@ class Beauty:
         self.eye_s = eyes             # 0..1
         self.eye_col = EYE_COLORS.get(eye_color, EYE_COLORS["gris_bleu"])
         self.clean = clean_edges
+        self.peau_douce = False
         k = 640.0 / max(W, H)
         self.sw, self.sh = int(round(W * k / 2) * 2), int(round(H * k / 2) * 2)
         self.seg = self.lmk = None
@@ -416,13 +437,17 @@ class Beauty:
             ear, width, r = info[k]
             if ratio is not None:
                 r = 0.35 * r + 0.65 * ratio * width
-            fade = float(smoothstep(np.array(ear / ear_open), 0.50, 0.80))   # clignement, oeil plissé, regard baissé
+            # clignement / oeil fermé : éteint. Regard baissé vers le prompteur (paupière à moitié) : GARDÉ
+            # (avant 0,50–0,80 : la couleur s'éteignait une image sur deux pendant la lecture du prompteur)
+            fade = float(smoothstep(np.array(ear / ear_open), 0.30, 0.55))
             c = lm[iris_idx[0]]
             if self.prev_c[k] is not None and r > 0:                    # mouvement rapide (image floue) : on s'efface
                 speed = float(np.linalg.norm(c - self.prev_c[k])) / r
                 fade *= float(1.0 - smoothstep(np.array(speed), 0.5, 1.2))
             self.prev_c[k] = c.copy()
-            w = weight * wts[k] * fade * self.eye_s if width > 6 else 0.0
+            # iris minuscule (webcam / DroidCam basse définition) : la couleur disparaît dans la pupille -> on la renforce
+            petit = float(1.0 - smoothstep(np.array(r), 5.0, 12.0))
+            w = min(1.0, weight * wts[k] * fade * self.eye_s * (1.0 + 0.6 * petit)) if width > 6 else 0.0
             # la force suit la cible en douceur : apparition progressive (~0,15 s), disparition plus rapide
             # (clignement, mouvement brusque) -> plus d'allumage / extinction sec d'une image à l'autre
             if self.eye_w[k] is None:
@@ -489,6 +514,9 @@ class Beauty:
             self.eye_ref[eye_k] = ref
             Lw_s = ref
         lt, at, bt = self.eye_col
+        petit = float(1.0 - smoothstep(np.array(r), 5.0, 12.0))          # petit iris : teinte plus claire et plus franche
+        lt = min(0.86, lt + 0.10 * petit)
+        at, bt = at * (1.0 + 0.35 * petit), bt * (1.0 + 0.35 * petit)
         Lt = lt * Lw_s
         prof = Lt + 7.0 * (1.0 - smoothstep(d, 0.40, 0.70)) - 0.30 * Lt * smoothstep(d, 0.70, 1.0)   # clair au centre, anneau plus sombre
         L2 = np.clip((L - Lb) * 1.35 + prof, 4.0, Lw_s * 0.92)        # texture de l'iris d'origine conservée (accentuée)
@@ -568,6 +596,8 @@ class Beauty:
             except Exception:
                 ms = cv2.GaussianBlur(ms, (0, 0), 1.5)
             self.whiten(out, lab_s, small_out, np.clip(ms, 0, 1))
+        if self.peau_douce:
+            peau_douce(out)
         if lm is not None and self.eye_s > 0:
             self.eyes(out, lm, lw)
         if conf is not None and self.clean and self.cloth is not None:
@@ -746,6 +776,8 @@ def main():
     ap.add_argument("--skin", default="60")
     ap.add_argument("--eyes", default="45")
     ap.add_argument("--eye-color", default="bleu_clair")
+    ap.add_argument("--peau", default="garde", help="douce = peau trop orange (webcam, DroidCam) ramenée à une saturation "
+                    "naturelle ; garde = couleurs d'origine (défaut)")
     ap.add_argument("--clean-edges", default="true")
     ap.add_argument("--vert-interieur", default="doux", help="doux = retrait habituel sur les bords, lissé à l'intérieur ; "
                     "plein = partout (ancien comportement)")
@@ -863,6 +895,9 @@ def main():
     bt = Beauty(W, H, fps, max(0.0, min(a.skin, 150.0)) / 100.0, max(0.0, min(a.eyes, 100.0)) / 100.0,
                 a.eye_color, a.clean_edges == "true", a.models)
     bt.set_cloth(cloth)
+    bt.peau_douce = str(a.peau).strip().lower() == "douce"
+    if bt.peau_douce:
+        log("Peau : orange excessif adouci (teintes orangées très saturées seulement ; bleus, blancs, décor intacts)")
     if sans_vert:
         pass
     elif str(a.vert_interieur).strip().lower() != "plein":

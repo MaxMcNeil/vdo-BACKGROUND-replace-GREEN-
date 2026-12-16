@@ -100,7 +100,32 @@ on:
         options: [au hasard, newsroom, war room, story, actuel]
 
 jobs:
+  # ⚠ Ce détourage (chromakey) faisait SCINTILLER les vêtements clairs (chemise, veste) : la couleur du vêtement est
+  # trop proche du vert. « + Beauté (yeux) » découpe avec la silhouette (segmentation) : vêtements stables, yeux bleu
+  # clair, peau adoucie, vidéos longues comprises. Ce workflow le lance donc avec TES réglages et s'arrête.
+  # (Ancien détourage : variable de dépôt ANCIEN_DETOURAGE = oui.)
+  vers-beaute:
+    if: vars.ANCIEN_DETOURAGE != 'oui'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      - name: Lancer « + Beauté (yeux) » avec les mêmes réglages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUTS: ${{ toJSON(github.event.inputs) }}
+        run: |
+          set -euo pipefail
+          B=$(jq -c --arg y "${{ vars.VIDEO_YEUX || '75' }}" '
+                with_entries(select(.value != null and .value != "" and (.key|IN("force_single")|not)))
+                | .eye_strength = (.eye_strength // $y) | .eye_color = (.eye_color // "bleu_clair")
+                | {ref:"${{ github.ref_name }}", inputs:.}' <<<"$INPUTS")
+          echo "Réglages transmis : $B"
+          gh api "repos/${{ github.repository }}/actions/workflows/replace-background-beauty.yml/dispatches" --input - <<<"$B"
+          echo "### ➡️ Lancé : « Replace Green Screen Background + Beauté (yeux) » (vêtements sans scintillement, yeux bleu clair, peau adoucie) — [voir les runs](https://github.com/${{ github.repository }}/actions/workflows/replace-background-beauty.yml)" >> "$GITHUB_STEP_SUMMARY"
+
   prepare:
+    if: vars.ANCIEN_DETOURAGE == 'oui'
     runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}

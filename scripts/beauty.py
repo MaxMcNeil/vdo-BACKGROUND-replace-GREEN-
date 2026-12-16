@@ -51,8 +51,12 @@ def peau_douce(out):
     h, sat, v = cv2.split(hsv)
     w = _HW[h]
     ns = sat.astype(np.float32) + (_SN[sat] - sat.astype(np.float32)) * w
+    touche = (w > 0) & (sat > 95)
+    if not touche.any():
+        return
     hsv = cv2.merge([h, np.clip(ns + 0.5, 0, 255).astype(np.uint8), v])
-    out[..., :3] = cv2.cvtColor(hsv, cv2.COLOR_HSV2RGB)
+    new = cv2.cvtColor(hsv, cv2.COLOR_HSV2RGB)
+    out[..., :3][touche] = new[touche]          # seuls les pixels orange saturés changent (aucune perte ailleurs)
 
 
 def smoothstep(x, a, b):

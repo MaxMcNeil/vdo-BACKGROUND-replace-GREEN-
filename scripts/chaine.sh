@@ -155,6 +155,9 @@ p = {"v": 2, "chaine_id": i, "video_id": fid, "video_nom": nom, "joints": joints
      "voix_studio": voix, "shorts_sous_titres": shorts_st,
      "opts": {"finder": finder, "fond_dir": "chaine/" + i, "format_sortie": fmt, "recherche": rech,
               "mode": mode, "habillage_vertical": hab_v, "shorts": shorts, "plateau": plateau}}
+import os
+if (os.environ.get("CHAINE_PODCAST") or "").startswith("https://"):
+    p["opts"]["podcast"] = os.environ["CHAINE_PODCAST"]      # 🎙️ fiche de l'épisode (titre, description, chapitres)
 assert len(p) <= 10
 print(json.dumps({"event_type": "chaine-montage", "client_payload": p}, ensure_ascii=False))
 PY

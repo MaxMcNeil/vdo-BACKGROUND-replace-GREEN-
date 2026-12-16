@@ -125,6 +125,10 @@ on:
         type: choice
         default: normal
         options: [normal, "commentaire d'une vidéo"]
+      chaine_podcast:
+        description: "🔗 Chaîne — 🎙️ fiche d'un épisode de podcast (rempli tout seul par le workflow « Podcast » de Push-overlay ; vide = vidéo normale)"
+        required: false
+        default: ""
       chaine_habillage_vertical:
         description: "🔗 Chaîne — 📱 Habillage de la vidéo montée en VERTICAL (la version horizontale ne change jamais). ▸ au hasard = un des 3 habillages ci-dessous, jamais le même 2 fois de suite ▸ newsroom = style chaîne d'info : bandeau de la chaîne + « EN DIRECT », toi dans un grand cadre, titre du sujet, sommaire avec le sujet en cours surligné, « À SUIVRE » et bandeau défilant ▸ war room = centre de commandement : fond noir quadrillé, cadres de visée, « CAM 01 · ANALYSTE », dossier en cours et dossiers à venir, radar des lieux que tu cites ▸ story = pensé pour le téléphone : toi en plein écran, une barre de progression par sujet, grand titre doré, « ENSUITE » ▸ actuel = aucun habillage, mise en page habituelle. Les titres et les sujets viennent toujours de ta vidéo (rien d'inventé)."
         required: false
@@ -182,6 +186,7 @@ jobs:
           CHAINE_RECHERCHE: ${{ github.event.inputs.chaine_recherche }}
           CHAINE_MODE: ${{ github.event.inputs.chaine_mode }}
           CHAINE_HABILLAGE_V: ${{ github.event.inputs.chaine_habillage_vertical }}
+          CHAINE_PODCAST: ${{ github.event.inputs.chaine_podcast }}
           PREVIEW: ${{ github.event.inputs.preview_seconds }}
           DEBUT: ${{ github.event.inputs.debut }}
           RCLONE_CONFIG_CONTENT: ${{ secrets.RCLONE_CONFIG }}
@@ -561,6 +566,7 @@ jobs:
           CHAINE_RECHERCHE: ${{ github.event.inputs.chaine_recherche }}
           CHAINE_MODE: ${{ github.event.inputs.chaine_mode }}
           CHAINE_HABILLAGE_V: ${{ github.event.inputs.chaine_habillage_vertical }}
+          CHAINE_PODCAST: ${{ github.event.inputs.chaine_podcast }}
           CHAINE_GH_TOKEN: ${{ steps.chaine_tok.outputs.token || secrets.CHAINE_TOKEN }}
           CHAINE_ID: ${{ needs.assemble.outputs.chaine_id }}
           CHAINE_VIDEO_ID: ${{ needs.assemble.outputs.video_id }}

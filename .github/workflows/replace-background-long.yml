@@ -620,6 +620,15 @@ jobs:
             echo "::warning::Retrait lissé du vert en échec : relance avec le réglage habituel (plein)."
           done
 
+      - name: Beauté — yeux bleu clair + peau adoucie (comme « + Beauté »)
+        env:
+          IDX: ${{ matrix.idx }}
+          FPSV: ${{ needs.prepare.outputs.fps }}
+          EYES: ${{ vars.VIDEO_YEUX || '75' }}
+          PEAU: ${{ vars.BEAUTE_PEAU }}
+          BEAUTE: ${{ vars.BEAUTE_AUTO || 'oui' }}
+        run: bash scripts/beaute_passe.sh "output/chunk_$IDX.mp4" "${FPSV:-30}"
+
       - name: Vitesse du morceau (si différente de 1)
         if: github.event.inputs.vitesse != '' && github.event.inputs.vitesse != '1'
         env:

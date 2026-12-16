@@ -439,6 +439,14 @@ jobs:
             echo "::warning::Retrait lissé du vert en échec : relance avec le réglage habituel (plein)."
           done
 
+      - name: Beauté — yeux bleu clair + peau adoucie (comme « + Beauté »)
+        env:
+          FPSV: ${{ steps.orient.outputs.fps }}
+          EYES: ${{ vars.VIDEO_YEUX || '75' }}
+          PEAU: ${{ vars.BEAUTE_PEAU }}
+          BEAUTE: ${{ vars.BEAUTE_AUTO || 'oui' }}
+        run: bash scripts/beaute_passe.sh output/result.mp4 "${FPSV:-30}"
+
       - name: Vitesse (si différente de 1)
         if: steps.route.outputs.long != 'true' && github.event.inputs.vitesse != '' && github.event.inputs.vitesse != '1'
         env:

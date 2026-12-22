@@ -22,13 +22,13 @@ WH=$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of 
 [ -n "$W" ] && [ -n "$H" ] || { echo "::warning::Beauté : taille de $V illisible, vidéo gardée telle quelle."; exit 0; }
 D="${V%.mp4}.beaute.mp4"
 if beauty-venv/bin/python scripts/beauty.py --src "$V" --w "$W" --h "$H" --fps "$FPS" --sans-vert true --skin 0 \
-     --eyes "${EYES:-75}" --eye-color "${EYE_COLOR:-bleu_clair}" --peau "${PEAU:-douce}" --models "$M" --out "$D.v.mp4" \
+     --eyes "${EYES:-75}" --eye-color "${EYE_COLOR:-bleu_clair}" --peau "${PEAU:-garde}" --models "$M" --out "$D.v.mp4" \
    && [ -s "$D.v.mp4" ]; then
   if ffprobe -v error -select_streams a -show_entries stream=index -of csv=p=0 "$V" | grep -q .; then
     ffmpeg -nostdin -y -v error -i "$D.v.mp4" -i "$V" -map 0:v:0 -map 1:a -c copy -shortest "$D" || { rm -f "$D" "$D.v.mp4"; echo "::warning::Beauté : remontage du son raté, vidéo d'origine gardée."; exit 0; }
     rm -f "$D.v.mp4"
   else mv "$D.v.mp4" "$D"; fi
-  mv "$D" "$V"; echo "✓ Beauté : yeux ${EYE_COLOR:-bleu_clair} ${EYES:-75} %, peau ${PEAU:-douce} — $V"
+  mv "$D" "$V"; echo "✓ Beauté : yeux ${EYE_COLOR:-bleu_clair} ${EYES:-75} %, peau ${PEAU:-garde} — $V"
 else
   rm -f "$D.v.mp4"; echo "::warning::Beauté en échec : vidéo gardée sans yeux bleus (le détourage, lui, est fait)."
 fi

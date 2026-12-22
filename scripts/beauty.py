@@ -566,13 +566,6 @@ class Beauty:
         edge = 1.0 - 0.35 * smoothstep(d, 0.7, 1.0)
         A2 = A * 0.25 + at * edge
         B2 = B * 0.25 + bt * edge
-        if fonce:
-            # iris presque noir : rendu NATUREL (gris-bleu clair discret, texture d'origine, aucun disque lumineux ni néon)
-            Lt2 = 0.58 * Lw_s
-            L2 = np.clip((L - Lb) * 1.0 + Lt2 - 0.22 * Lt2 * smoothstep(d, 0.65, 1.0), 4.0, Lw_s * 0.75)
-            A2 = A * 0.55 + at * 0.45 * edge
-            B2 = B * 0.55 + bt * 0.55 * edge
-            m = m * 0.7
         new = cv2.cvtColor(cv2.merge([L2.astype(np.float32), A2.astype(np.float32), B2.astype(np.float32)]), cv2.COLOR_Lab2RGB)
         res = roi + (new - roi) * m[..., None]
         out[y0:y1, x0:x1, :3] = np.clip(res * 255.0 + 0.5, 0, 255).astype(np.uint8)

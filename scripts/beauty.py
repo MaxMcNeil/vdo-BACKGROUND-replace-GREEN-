@@ -467,14 +467,15 @@ class Beauty:
         big = 0 if info[0][1] >= info[1][1] else 1
         far = 1 - big
         rel = info[far][1] / max(info[big][1], 1e-6)
-        wts[far] = float(smoothstep(np.array(rel), 0.55, 0.75))
+        wts[far] = float(smoothstep(np.array(rel), 0.35, 0.60))   # 22/12 : tête légèrement tournée = les DEUX yeux colorés
         for k, (eye_idx, iris_idx, spec) in enumerate(specs):
             ear, width, r = info[k]
             if ratio is not None:
                 r = 0.35 * r + 0.65 * ratio * width
             # clignement / oeil fermé : éteint. Regard baissé vers le prompteur (paupière à moitié) : GARDÉ
             # (avant 0,50–0,80 : la couleur s'éteignait une image sur deux pendant la lecture du prompteur)
-            fade = float(smoothstep(np.array(ear / ear_open), 0.30, 0.55))
+            # (22/12 : yeux encore trop peu colorés en lisant le prompteur → pleine force dès la paupière à moitié ouverte)
+            fade = float(smoothstep(np.array(ear / ear_open), 0.22, 0.42))
             c = lm[iris_idx[0]]
             if self.prev_c[k] is not None and r > 0:                    # mouvement rapide (image floue) : on s'efface
                 speed = float(np.linalg.norm(c - self.prev_c[k])) / r
@@ -490,6 +491,8 @@ class Beauty:
             else:
                 rate = EYE_SMOOTH if w > self.eye_w[k] else EYE_FADE
                 self.eye_w[k] += rate * (w - self.eye_w[k])
+            if os.environ.get("BEAUTE_DIAG_YEUX") and self.stats.get("faces", 0) % 60 == 1:
+                log("  oeil %d : ouverture %.2f/%.2f largeur %.0f rayon %.1f poids profil %.2f fade %.2f force %.2f" % (k, ear, ear_open, width, r, wts[k], fade, self.eye_w[k]))
             if self.eye_w[k] > 0.01 and width > 6:
                 self.one_eye(out, lm[eye_idx], lm[iris_idx[0]], r, self.eye_w[k], k)
 
@@ -522,6 +525,7 @@ class Beauty:
         Lw = min(max(Lw, 55.0), 92.0) if Lw > 0 else 70.0
         disk = 1.0 - smoothstep(d, 0.86, 1.0)
         pupil = 1.0 - smoothstep(d, 0.30, 0.44)
+        pupil_noir = 1.0 - smoothstep(d, 0.20, 0.30)   # iris très foncé : pupille plus petite (sinon il ne reste qu'un anneau bleu fin)
         dark = 1.0 - smoothstep(L, Lw * 0.80, Lw * 0.95)                # l'iris est plus sombre que le blanc de l'oeil
         # pupille / cils très noirs : intacts. Seuil ADAPTÉ à l'iris : des yeux très foncés (brun presque noir, ombre,
         # paupières baissées pour lire le prompteur) ont un iris aussi sombre que la pupille — avec un seuil fixe, tout
@@ -529,13 +533,18 @@ class Beauty:
         # (disque central) et les cils par le contour de la paupière.
         ring = (d > 0.45) & (d < 0.90) & (lidm > 0.6)
         Li = float(np.median(L[ring])) if ring.sum() >= 8 else 20.0
-        if Li < 16.0:
+        if Li < 22.0:   # iris presque noir : tout l'iris est recoloré (pupille exclue par sa position seulement)
+            black = smoothstep(L, 0.3, 2.5)
+            pupil = pupil_noir
+        elif Li < 16.0:
             black = smoothstep(L, max(0.4, Li * 0.25), max(1.5, Li * 0.65))
         else:
             black = smoothstep(L, 6.0, 14.0)
         m = disk * lidm * (1.0 - pupil) * dark * black
         if m.max() < 0.05:
             return
+        if Li < 22.0:   # iris très foncé (brun presque noir, ombre du regard baissé) : la couleur doit être plus franche pour se voir
+            strength = min(1.0, strength * (1.0 + 0.8 * float(smoothstep(np.array(22.0 - Li), 0.0, 10.0))))
         m = cv2.GaussianBlur(m, (0, 0), max(0.45, r * 0.06)) * strength
         sel = m > 0.3 * m.max()
         Lb = float(np.average(L[sel], weights=m[sel])) if sel.any() else float(L.mean())
@@ -631,7 +640,9 @@ class Beauty:
             except Exception:
                 ms = cv2.GaussianBlur(ms, (0, 0), 1.5)
             self.whiten(out, lab_s, small_out, np.clip(ms, 0, 1))
-        if self.teint_on and unmix_tab is not None:
+        if self.peau_douce:
+            peau_douce(out)
+        if self.teint_on and unmix_tab is not None:                    # APRÈS « peau douce » (qui désature l'orange)
             try:
                 self.teint(out, conf)
             except Exception as e:                                      # jamais bloquant
@@ -639,8 +650,6 @@ class Beauty:
                     log("::warning::Teint sain en échec (%s) : peau laissée telle quelle." % str(e)[:150])
                 self.stats["teint_err"] = 1
                 self.teint_on = False
-        if self.peau_douce:
-            peau_douce(out)
         if lm is not None and self.eye_s > 0:
             self.eyes(out, lm, lw)
         if conf is not None and self.clean and self.cloth is not None:

@@ -468,6 +468,7 @@ class Beauty:
         far = 1 - big
         rel = info[far][1] / max(info[big][1], 1e-6)
         wts[far] = float(smoothstep(np.array(rel), 0.35, 0.60))   # 22/12 : tête légèrement tournée = les DEUX yeux colorés
+        a_peindre = []
         for k, (eye_idx, iris_idx, spec) in enumerate(specs):
             ear, width, r = info[k]
             if ratio is not None:
@@ -493,6 +494,11 @@ class Beauty:
                 self.eye_w[k] += rate * (w - self.eye_w[k])
             if os.environ.get("BEAUTE_DIAG_YEUX") and self.stats.get("faces", 0) % 60 == 1:
                 log("  oeil %d : ouverture %.2f/%.2f largeur %.0f rayon %.1f poids profil %.2f fade %.2f force %.2f" % (k, ear, ear_open, width, r, wts[k], fade, self.eye_w[k]))
+            a_peindre.append((k, eye_idx, iris_idx, width, r))
+        # visage de face, deux yeux ouverts : MÊME force aux deux yeux (jamais un oeil bleu et l'autre presque noir)
+        if len(a_peindre) == 2 and wts[0] > 0.9 and wts[1] > 0.9 and min(self.eye_w) > 0.25:
+            self.eye_w[0] = self.eye_w[1] = max(self.eye_w)
+        for k, eye_idx, iris_idx, width, r in a_peindre:
             if self.eye_w[k] > 0.01 and width > 6:
                 self.one_eye(out, lm[eye_idx], lm[iris_idx[0]], r, self.eye_w[k], k)
 
@@ -556,6 +562,9 @@ class Beauty:
                 ref = ref + EYE_SMOOTH * (Lw - ref)
             self.eye_ref[eye_k] = ref
             Lw_s = ref
+            autre = self.eye_ref[1 - eye_k] if eye_k in (0, 1) else None
+            if autre is not None and abs(autre - ref) < 25.0:
+                Lw_s = max(ref, autre)          # même bleu clair aux DEUX yeux (l'oeil côté ombre n'est plus plus foncé)
         lt, at, bt = self.eye_col
         petit = float(1.0 - smoothstep(np.array(r), 5.0, 12.0))          # petit iris : teinte plus claire et plus franche
         lt = min(0.86, lt + 0.10 * petit)

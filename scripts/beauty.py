@@ -274,6 +274,9 @@ class Beauty:
         self.eye_col = EYE_COLORS.get(eye_color, EYE_COLORS["gris_bleu"])
         self.clean = clean_edges
         self.peau_douce = False
+        self.teint_m = None           # TEINT SAIN : dernier masque de peau (basse résolution)
+        self.teint_d = None           # décalage Lab (dL, da, db) lissé dans le temps
+        self.teint_on = os.environ.get("BEAUTE_TEINT", "oui").lower() != "non"
         k = 640.0 / max(W, H)
         self.sw, self.sh = int(round(W * k / 2) * 2), int(round(H * k / 2) * 2)
         self.seg = self.lmk = None
@@ -354,6 +357,34 @@ class Beauty:
             except Exception:
                 lm = None
         return conf, lm
+
+    # ------------------------------------------------ teint sain (22/12/2026)
+    def teint(self, out, conf):
+        """Le retrait du vert enlève aussi le ROSE de la peau : teint jaune-gris, « malade » (vu sur les Shorts du 22/12 :
+        a/b ≈ 0,4, chroma ≈ 19 contre a/b ≈ 0,45, chroma ≈ 32 sur la caméra). On redonne à la peau (visage + corps,
+        segmentation) une couleur saine : saturation remontée jusqu'à ~26, part de rose ≥ 50 % du jaune, un peu de lumière.
+        Mesuré sur TA peau image après image, lissé dans le temps (aucun scintillement), jamais sur le reste de l'image."""
+        if conf is not None:
+            m = np.clip(conf[3] + conf[2], 0.0, 1.0).astype(np.float32)
+            face = conf[3] > 0.85
+            if int(face.sum()) > 40:
+                small = cv2.resize(out[..., :3], (m.shape[1], m.shape[0]), interpolation=cv2.INTER_AREA).astype(np.float32) / 255.0
+                lab = cv2.cvtColor(small, cv2.COLOR_RGB2Lab)
+                L, a, b = (float(lab[..., i][face].mean()) for i in range(3))
+                if b > 4:
+                    C = float(np.hypot(a, b))
+                    k = float(np.clip(26.0 / max(C, 1.0), 1.0, 1.5))
+                    ta, tb = max(a * k, 0.5 * b * k), b * k
+                    d = np.array([float(np.clip(62.0 - L, 0.0, 5.0)), float(np.clip(ta - a, 0.0, 9.0)), float(np.clip(tb - b, 0.0, 8.0))], np.float32)
+                    self.teint_d = d if self.teint_d is None else 0.9 * self.teint_d + 0.1 * d
+            self.teint_m = cv2.GaussianBlur(m, (0, 0), 1.2)
+        if self.teint_m is None or self.teint_d is None or float(np.abs(self.teint_d).max()) < 0.3:
+            return
+        M = cv2.resize(self.teint_m, (out.shape[1], out.shape[0]), interpolation=cv2.INTER_LINEAR)[..., None]
+        rgb = out[..., :3].astype(np.float32) / 255.0
+        lab = cv2.cvtColor(rgb, cv2.COLOR_RGB2Lab)
+        lab += M * self.teint_d[None, None, :]
+        out[..., :3] = np.clip(cv2.cvtColor(lab, cv2.COLOR_Lab2RGB) * 255.0 + 0.5, 0, 255).astype(np.uint8)
 
     # ------------------------------------------------ peau
     def update_skin_model(self, lab_s, face_skin):
@@ -600,6 +631,14 @@ class Beauty:
             except Exception:
                 ms = cv2.GaussianBlur(ms, (0, 0), 1.5)
             self.whiten(out, lab_s, small_out, np.clip(ms, 0, 1))
+        if self.teint_on and unmix_tab is not None:
+            try:
+                self.teint(out, conf)
+            except Exception as e:                                      # jamais bloquant
+                if not self.stats.get("teint_err"):
+                    log("::warning::Teint sain en échec (%s) : peau laissée telle quelle." % str(e)[:150])
+                self.stats["teint_err"] = 1
+                self.teint_on = False
         if self.peau_douce:
             peau_douce(out)
         if lm is not None and self.eye_s > 0:

@@ -276,7 +276,7 @@ class Beauty:
         self.peau_douce = False
         self.teint_m = None           # TEINT SAIN : dernier masque de peau (basse résolution)
         self.teint_d = None           # décalage Lab (dL, da, db) lissé dans le temps
-        self.teint_on = os.environ.get("BEAUTE_TEINT", "oui").lower() != "non"
+        self.teint_on = os.environ.get("BEAUTE_TEINT", "non").lower() == "oui"   # 22/12 : ta peau n'est JAMAIS retouchée par défaut
         k = 640.0 / max(W, H)
         self.sw, self.sh = int(round(W * k / 2) * 2), int(round(H * k / 2) * 2)
         self.seg = self.lmk = None
@@ -543,8 +543,7 @@ class Beauty:
         m = disk * lidm * (1.0 - pupil) * dark * black
         if m.max() < 0.05:
             return
-        if Li < 22.0:   # iris très foncé (brun presque noir, ombre du regard baissé) : la couleur doit être plus franche pour se voir
-            strength = min(1.0, strength * (1.0 + 0.8 * float(smoothstep(np.array(22.0 - Li), 0.0, 10.0))))
+        fonce = Li < 22.0
         m = cv2.GaussianBlur(m, (0, 0), max(0.45, r * 0.06)) * strength
         sel = m > 0.3 * m.max()
         Lb = float(np.average(L[sel], weights=m[sel])) if sel.any() else float(L.mean())
@@ -567,6 +566,13 @@ class Beauty:
         edge = 1.0 - 0.35 * smoothstep(d, 0.7, 1.0)
         A2 = A * 0.25 + at * edge
         B2 = B * 0.25 + bt * edge
+        if fonce:
+            # iris presque noir : rendu NATUREL (gris-bleu clair discret, texture d'origine, aucun disque lumineux ni néon)
+            Lt2 = 0.58 * Lw_s
+            L2 = np.clip((L - Lb) * 1.0 + Lt2 - 0.22 * Lt2 * smoothstep(d, 0.65, 1.0), 4.0, Lw_s * 0.75)
+            A2 = A * 0.55 + at * 0.45 * edge
+            B2 = B * 0.55 + bt * 0.55 * edge
+            m = m * 0.7
         new = cv2.cvtColor(cv2.merge([L2.astype(np.float32), A2.astype(np.float32), B2.astype(np.float32)]), cv2.COLOR_Lab2RGB)
         res = roi + (new - roi) * m[..., None]
         out[y0:y1, x0:x1, :3] = np.clip(res * 255.0 + 0.5, 0, 255).astype(np.uint8)

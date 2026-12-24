@@ -277,6 +277,7 @@ class Beauty:
         self.teint_m = None           # TEINT SAIN : dernier masque de peau (basse résolution)
         self.teint_d = None           # décalage Lab (dL, da, db) lissé dans le temps
         self.teint_on = os.environ.get("BEAUTE_TEINT", "non").lower() == "oui"   # 22/12 : ta peau n'est JAMAIS retouchée par défaut
+        self.peau_origine = os.environ.get("BEAUTE_PEAU_ORIGINE", "oui").lower() != "non"   # 23/12 : couleur de la caméra rendue à la peau
         k = 640.0 / max(W, H)
         self.sw, self.sh = int(round(W * k / 2) * 2), int(round(H * k / 2) * 2)
         self.seg = self.lmk = None
@@ -385,6 +386,24 @@ class Beauty:
         lab = cv2.cvtColor(rgb, cv2.COLOR_RGB2Lab)
         lab += M * self.teint_d[None, None, :]
         out[..., :3] = np.clip(cv2.cvtColor(lab, cv2.COLOR_Lab2RGB) * 255.0 + 0.5, 0, 255).astype(np.uint8)
+
+    def peau_camera(self, out, src, conf):
+        """Couleur de la caméra rendue à la peau (visage + corps) : masque de segmentation lissé, limité à l'intérieur
+        de la découpe (bord rongé de 8 px) ; les pixels où la caméra voit franchement du vert (reflet du fond) gardent le retrait."""
+        m = np.clip(conf[3] + conf[2], 0.0, 1.0).astype(np.float32)
+        m = cv2.GaussianBlur(m, (0, 0), 1.0)
+        M = cv2.resize(m, (out.shape[1], out.shape[0]), interpolation=cv2.INTER_LINEAR)
+        a = cv2.erode(src[..., 3], cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (17, 17)))
+        M *= cv2.GaussianBlur(a.astype(np.float32) / 255.0, (0, 0), 3.0)
+        s = src[..., :3].astype(np.int16)
+        vert = (s[..., 1] - np.maximum(s[..., 0], s[..., 2])) > 12            # pixel franchement vert : on garde le retrait
+        M[vert] = 0.0
+        if float(M.max()) < 0.05:
+            return
+        M = M[..., None]
+        o = out[..., :3].astype(np.float32)
+        out[..., :3] = np.clip(o + (src[..., :3].astype(np.float32) - o) * M + 0.5, 0, 255).astype(np.uint8)
+        self.stats["peau_origine"] = self.stats.get("peau_origine", 0) + 1
 
     # ------------------------------------------------ peau
     def update_skin_model(self, lab_s, face_skin):
@@ -648,6 +667,18 @@ class Beauty:
             except Exception:
                 ms = cv2.GaussianBlur(ms, (0, 0), 1.5)
             self.whiten(out, lab_s, small_out, np.clip(ms, 0, 1))
+        # PEAU D'ORIGINE (23/12/2026 : « juge les yeux et la peau » — Shorts au teint jaune-gris, look années 80) : le retrait du vert
+        # (intérieur compris) retire aussi le ROSE de la peau. Ta peau n'est pas retouchée : elle reprend EXACTEMENT la couleur de
+        # la caméra (avant retrait du vert), sur la peau seulement (visage + mains, segmentation), loin des bords découpés (où le
+        # retrait du vert reste indispensable). Rien d'ajouté, rien de lissé. BEAUTE_PEAU_ORIGINE=non : ancien comportement.
+        if self.peau_origine and unmix_tab is not None and conf is not None:
+            try:
+                self.peau_camera(out, rgba, conf)
+            except Exception as e:                                      # jamais bloquant
+                if not self.stats.get("origine_err"):
+                    log("::warning::Peau d'origine en échec (%s) : retrait du vert habituel." % str(e)[:150])
+                self.stats["origine_err"] = 1
+                self.peau_origine = False
         if self.peau_douce:
             peau_douce(out)
         if self.teint_on and unmix_tab is not None:                    # APRÈS « peau douce » (qui désature l'orange)

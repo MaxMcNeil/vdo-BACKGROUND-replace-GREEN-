@@ -569,7 +569,11 @@ class Beauty:
         if m.max() < 0.05:
             return
         fonce = Li < 22.0
-        m = cv2.GaussianBlur(m, (0, 0), max(0.45, r * 0.06)) * strength
+        # 26/12/2026 : à 45 % d'opacité, le bleu se MÉLANGEAIT au brun → couleur boueuse (« kaka »), pas bleu clair.
+        # Désormais l'iris est recoloré presque entièrement (texture d'origine gardée par la clarté, plus bas) : la force
+        # règle seulement le passage 0 → ~0,9 ; à 45 (défaut) ≈ 0,85 → bleu clair net mais naturel (jamais néon).
+        k_op = 0.0 if strength <= 0.02 else min(0.92, 0.35 + 1.1 * strength)
+        m = cv2.GaussianBlur(m, (0, 0), max(0.45, r * 0.06)) * k_op
         sel = m > 0.3 * m.max()
         Lb = float(np.average(L[sel], weights=m[sel])) if sel.any() else float(L.mean())
         Lw_s = Lw
@@ -592,8 +596,8 @@ class Beauty:
         prof = Lt + 7.0 * (1.0 - smoothstep(d, 0.40, 0.70)) - 0.30 * Lt * smoothstep(d, 0.70, 1.0)   # clair au centre, anneau plus sombre
         L2 = np.clip((L - Lb) * 1.35 + prof, 4.0, Lw_s * 0.92)        # texture de l'iris d'origine conservée (accentuée)
         edge = 1.0 - 0.35 * smoothstep(d, 0.7, 1.0)
-        A2 = A * 0.25 + at * edge
-        B2 = B * 0.25 + bt * edge
+        A2 = A * 0.12 + at * edge          # moins de brun d'origine dans la teinte (sinon bleu « sale »)
+        B2 = B * 0.12 + bt * edge
         new = cv2.cvtColor(cv2.merge([L2.astype(np.float32), A2.astype(np.float32), B2.astype(np.float32)]), cv2.COLOR_Lab2RGB)
         res = roi + (new - roi) * m[..., None]
         out[y0:y1, x0:x1, :3] = np.clip(res * 255.0 + 0.5, 0, 255).astype(np.uint8)

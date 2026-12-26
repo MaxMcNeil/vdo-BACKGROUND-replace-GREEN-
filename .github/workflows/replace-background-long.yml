@@ -515,7 +515,7 @@ jobs:
           # Masque supplémentaire : 255 sur toute la zone du tissu (le résultat y est identique à avant),
           # silhouette seule en dehors. En cas d'échec : pas de masque, traitement exactement comme avant.
           rm -f edgemask.mkv
-          sudo apt-get install -y -qq --no-install-recommends libgl1 libegl1 libgles2 libglib2.0-0 || true
+          ( for i in 1 2 3; do timeout 180 sudo apt-get update -qq; timeout 300 sudo apt-get install -y -qq --no-install-recommends libgl1 libegl1 libgles2 libglib2.0-0 && exit 0; sleep 10; done; exit 1 ) || true
           python3 -m venv edge-venv && edge-venv/bin/pip install --quiet "mediapipe==1.1.1" || { echo "::warning::Outils indisponibles : pas de nettoyage des bords."; exit 0; }
           RC=0
           edge-venv/bin/python scripts/edge_mask.py --src "$SRC" --ss "$SS" --len "$LEN" --w "$OWV" --h "$OHV" --fps "$FPS" \

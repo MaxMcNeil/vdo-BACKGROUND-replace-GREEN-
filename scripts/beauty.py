@@ -529,7 +529,7 @@ class Beauty:
             else:
                 rate = EYE_SMOOTH if w > self.eye_w[k] else EYE_FADE
                 self.eye_w[k] += rate * (w - self.eye_w[k])
-            if os.environ.get("BEAUTE_DIAG_YEUX") and self.stats.get("faces", 0) % 60 == 1:
+            if self.stats.get("faces", 0) % 25 == 1:  # DIAG TEMP
                 log("  oeil %d : largeur %.0f rayon %.1f poids profil %.2f fade %.2f force %.2f" % (k, a[3], a[4], wts[k], a[6], self.eye_w[k]))
         a_peindre = [tuple(a[:5]) for a in a_peindre]
         if len(vis) == 2:
@@ -588,6 +588,8 @@ class Beauty:
             # oeil dans l'ombre / basse définition : la différence iris / blanc est trop faible pour le masque de clarté →
             # masque géométrique (iris visible entre les paupières, pupille exclue), atténué en bordure, au lieu de rien
             m = np.maximum(m, geo * 0.85 * (1.0 - smoothstep(d, 0.80, 0.98)))
+        if self.stats.get("faces", 0) % 25 == 1:  # DIAG TEMP
+            log("  DIAG oeil %s r=%.1f Lw=%.0f Li=%.0f m=%.2f geo=%.2f lid=%.2f force=%.2f" % (eye_k, r, Lw, Li, float(m.max()), float(geo.max()), float(lidm.max()), strength))
         if m.max() < 0.05:
             return
         fonce = Li < 22.0

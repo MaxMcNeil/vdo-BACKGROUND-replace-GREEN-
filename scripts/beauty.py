@@ -504,6 +504,17 @@ class Beauty:
             # iris minuscule (webcam / DroidCam basse définition) : la couleur disparaît dans la pupille -> on la renforce
             petit = float(1.0 - smoothstep(np.array(r), 5.0, 12.0))
             w = min(1.0, weight * wts[k] * fade * self.eye_s * (1.0 + 0.6 * petit)) if width > 6 else 0.0
+            a_peindre.append([k, eye_idx, iris_idx, width, r, w, fade])
+        # 27/12/2026 : JAMAIS un oeil bleu et l'autre brun. Dès que les DEUX yeux sont visibles (ni fermés, ni vraiment
+        # de profil), ils reçoivent la même force cible — avant, une tête un peu tournée, une paupière un peu plus basse
+        # ou un oeil dans l'ombre suffisaient à laisser un oeil brun à côté d'un oeil bleu.
+        vis = [a for a in a_peindre if a[3] > 6 and a[6] > 0.15 and wts[a[0]] >= 0.25]
+        if len(vis) == 2:
+            cible = max(a[5] for a in vis)
+            for a in vis:
+                a[5] = cible
+        for a in a_peindre:
+            k, w = a[0], a[5]
             # la force suit la cible en douceur : apparition progressive (~0,15 s), disparition plus rapide
             # (clignement, mouvement brusque) -> plus d'allumage / extinction sec d'une image à l'autre
             if self.eye_w[k] is None:
@@ -512,11 +523,10 @@ class Beauty:
                 rate = EYE_SMOOTH if w > self.eye_w[k] else EYE_FADE
                 self.eye_w[k] += rate * (w - self.eye_w[k])
             if os.environ.get("BEAUTE_DIAG_YEUX") and self.stats.get("faces", 0) % 60 == 1:
-                log("  oeil %d : ouverture %.2f/%.2f largeur %.0f rayon %.1f poids profil %.2f fade %.2f force %.2f" % (k, ear, ear_open, width, r, wts[k], fade, self.eye_w[k]))
-            a_peindre.append((k, eye_idx, iris_idx, width, r))
-        # visage de face, deux yeux ouverts : MÊME force aux deux yeux (jamais un oeil bleu et l'autre presque noir)
-        if len(a_peindre) == 2 and wts[0] > 0.9 and wts[1] > 0.9 and min(self.eye_w) > 0.25:
-            self.eye_w[0] = self.eye_w[1] = max(self.eye_w)
+                log("  oeil %d : largeur %.0f rayon %.1f poids profil %.2f fade %.2f force %.2f" % (k, a[3], a[4], wts[k], a[6], self.eye_w[k]))
+        a_peindre = [tuple(a[:5]) for a in a_peindre]
+        if len(vis) == 2:
+            self.eye_w[0] = self.eye_w[1] = max(self.eye_w[0], self.eye_w[1])
         for k, eye_idx, iris_idx, width, r in a_peindre:
             if self.eye_w[k] > 0.01 and width > 6:
                 self.one_eye(out, lm[eye_idx], lm[iris_idx[0]], r, self.eye_w[k], k)
@@ -566,6 +576,11 @@ class Beauty:
         else:
             black = smoothstep(L, 6.0, 14.0)
         m = disk * lidm * (1.0 - pupil) * dark * black
+        geo = disk * lidm * (1.0 - pupil)
+        if m.max() < 0.35 * max(float(geo.max()), 1e-6):
+            # oeil dans l'ombre / basse définition : la différence iris / blanc est trop faible pour le masque de clarté →
+            # masque géométrique (iris visible entre les paupières, pupille exclue), atténué en bordure, au lieu de rien
+            m = np.maximum(m, geo * 0.85 * (1.0 - smoothstep(d, 0.80, 0.98)))
         if m.max() < 0.05:
             return
         fonce = Li < 22.0

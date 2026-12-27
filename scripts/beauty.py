@@ -487,20 +487,27 @@ class Beauty:
         far = 1 - big
         rel = info[far][1] / max(info[big][1], 1e-6)
         wts[far] = float(smoothstep(np.array(rel), 0.35, 0.60))   # 22/12 : tête légèrement tournée = les DEUX yeux colorés
+        # 27/12/2026 : clignement et mouvement jugés pour les DEUX yeux ensemble. Avant, chaque oeil était jugé seul :
+        # en 720p l'iris fait ~5 px, le moindre tremblement d'un repère MediaPipe (2-5 px) passait pour un « mouvement
+        # rapide » et éteignait CET oeil seulement → un oeil bleu, l'autre brun, d'une image à l'autre.
+        deux = info[0][1] > 6 and info[1][1] > 6 and min(wts) >= 0.25
+        ouv = [i[0] / ear_open for i in info]
+        if deux:
+            ouv = [max(ouv)] * 2          # on cligne des deux yeux en même temps : un repère bruité n'éteint plus un seul oeil
+        centre = (lm[RIGHT_IRIS[0]] + lm[LEFT_IRIS[0]]) / 2.0
+        larg = max(1.0, (info[0][1] + info[1][1]) / 2.0)
+        bouge = 0.0
+        if self.prev_c[0] is not None:    # vrai mouvement de tête (image floue) : déplacement du centre des DEUX yeux
+            bouge = float(np.linalg.norm(centre - self.prev_c[0])) / larg
+        self.prev_c[0] = centre.copy()
+        flou = float(1.0 - smoothstep(np.array(bouge), 0.35, 0.80))
         a_peindre = []
         for k, (eye_idx, iris_idx, spec) in enumerate(specs):
             ear, width, r = info[k]
             if ratio is not None:
                 r = 0.35 * r + 0.65 * ratio * width
             # clignement / oeil fermé : éteint. Regard baissé vers le prompteur (paupière à moitié) : GARDÉ
-            # (avant 0,50–0,80 : la couleur s'éteignait une image sur deux pendant la lecture du prompteur)
-            # (22/12 : yeux encore trop peu colorés en lisant le prompteur → pleine force dès la paupière à moitié ouverte)
-            fade = float(smoothstep(np.array(ear / ear_open), 0.22, 0.42))
-            c = lm[iris_idx[0]]
-            if self.prev_c[k] is not None and r > 0:                    # mouvement rapide (image floue) : on s'efface
-                speed = float(np.linalg.norm(c - self.prev_c[k])) / r
-                fade *= float(1.0 - smoothstep(np.array(speed), 0.5, 1.2))
-            self.prev_c[k] = c.copy()
+            fade = float(smoothstep(np.array(ouv[k]), 0.22, 0.42)) * flou
             # iris minuscule (webcam / DroidCam basse définition) : la couleur disparaît dans la pupille -> on la renforce
             petit = float(1.0 - smoothstep(np.array(r), 5.0, 12.0))
             w = min(1.0, weight * wts[k] * fade * self.eye_s * (1.0 + 0.6 * petit)) if width > 6 else 0.0

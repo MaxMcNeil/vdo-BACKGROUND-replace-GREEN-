@@ -487,23 +487,41 @@ class Beauty:
         far = 1 - big
         rel = info[far][1] / max(info[big][1], 1e-6)
         wts[far] = float(smoothstep(np.array(rel), 0.35, 0.60))   # 22/12 : tête légèrement tournée = les DEUX yeux colorés
+        # 27/12/2026 : clignement et mouvement jugés pour les DEUX yeux ensemble. Avant, chaque oeil était jugé seul :
+        # en 720p l'iris fait ~5 px, le moindre tremblement d'un repère MediaPipe (2-5 px) passait pour un « mouvement
+        # rapide » et éteignait CET oeil seulement → un oeil bleu, l'autre brun, d'une image à l'autre.
+        deux = info[0][1] > 6 and info[1][1] > 6 and min(wts) >= 0.25
+        ouv = [i[0] / ear_open for i in info]
+        if deux:
+            ouv = [max(ouv)] * 2          # on cligne des deux yeux en même temps : un repère bruité n'éteint plus un seul oeil
+        centre = (lm[RIGHT_IRIS[0]] + lm[LEFT_IRIS[0]]) / 2.0
+        larg = max(1.0, (info[0][1] + info[1][1]) / 2.0)
+        bouge = 0.0
+        if self.prev_c[0] is not None:    # vrai mouvement de tête (image floue) : déplacement du centre des DEUX yeux
+            bouge = float(np.linalg.norm(centre - self.prev_c[0])) / larg
+        self.prev_c[0] = centre.copy()
+        flou = float(1.0 - smoothstep(np.array(bouge), 0.35, 0.80))
         a_peindre = []
         for k, (eye_idx, iris_idx, spec) in enumerate(specs):
             ear, width, r = info[k]
             if ratio is not None:
                 r = 0.35 * r + 0.65 * ratio * width
             # clignement / oeil fermé : éteint. Regard baissé vers le prompteur (paupière à moitié) : GARDÉ
-            # (avant 0,50–0,80 : la couleur s'éteignait une image sur deux pendant la lecture du prompteur)
-            # (22/12 : yeux encore trop peu colorés en lisant le prompteur → pleine force dès la paupière à moitié ouverte)
-            fade = float(smoothstep(np.array(ear / ear_open), 0.22, 0.42))
-            c = lm[iris_idx[0]]
-            if self.prev_c[k] is not None and r > 0:                    # mouvement rapide (image floue) : on s'efface
-                speed = float(np.linalg.norm(c - self.prev_c[k])) / r
-                fade *= float(1.0 - smoothstep(np.array(speed), 0.5, 1.2))
-            self.prev_c[k] = c.copy()
+            fade = float(smoothstep(np.array(ouv[k]), 0.22, 0.42)) * flou
             # iris minuscule (webcam / DroidCam basse définition) : la couleur disparaît dans la pupille -> on la renforce
             petit = float(1.0 - smoothstep(np.array(r), 5.0, 12.0))
             w = min(1.0, weight * wts[k] * fade * self.eye_s * (1.0 + 0.6 * petit)) if width > 6 else 0.0
+            a_peindre.append([k, eye_idx, iris_idx, width, r, w, fade])
+        # 27/12/2026 : JAMAIS un oeil bleu et l'autre brun. Dès que les DEUX yeux sont visibles (ni fermés, ni vraiment
+        # de profil), ils reçoivent la même force cible — avant, une tête un peu tournée, une paupière un peu plus basse
+        # ou un oeil dans l'ombre suffisaient à laisser un oeil brun à côté d'un oeil bleu.
+        vis = [a for a in a_peindre if a[3] > 6 and a[6] > 0.15 and wts[a[0]] >= 0.25]
+        if len(vis) == 2:
+            cible = max(a[5] for a in vis)
+            for a in vis:
+                a[5] = cible
+        for a in a_peindre:
+            k, w = a[0], a[5]
             # la force suit la cible en douceur : apparition progressive (~0,15 s), disparition plus rapide
             # (clignement, mouvement brusque) -> plus d'allumage / extinction sec d'une image à l'autre
             if self.eye_w[k] is None:
@@ -512,11 +530,10 @@ class Beauty:
                 rate = EYE_SMOOTH if w > self.eye_w[k] else EYE_FADE
                 self.eye_w[k] += rate * (w - self.eye_w[k])
             if os.environ.get("BEAUTE_DIAG_YEUX") and self.stats.get("faces", 0) % 60 == 1:
-                log("  oeil %d : ouverture %.2f/%.2f largeur %.0f rayon %.1f poids profil %.2f fade %.2f force %.2f" % (k, ear, ear_open, width, r, wts[k], fade, self.eye_w[k]))
-            a_peindre.append((k, eye_idx, iris_idx, width, r))
-        # visage de face, deux yeux ouverts : MÊME force aux deux yeux (jamais un oeil bleu et l'autre presque noir)
-        if len(a_peindre) == 2 and wts[0] > 0.9 and wts[1] > 0.9 and min(self.eye_w) > 0.25:
-            self.eye_w[0] = self.eye_w[1] = max(self.eye_w)
+                log("  oeil %d : largeur %.0f rayon %.1f poids profil %.2f fade %.2f force %.2f" % (k, a[3], a[4], wts[k], a[6], self.eye_w[k]))
+        a_peindre = [tuple(a[:5]) for a in a_peindre]
+        if len(vis) == 2:
+            self.eye_w[0] = self.eye_w[1] = max(self.eye_w[0], self.eye_w[1])
         for k, eye_idx, iris_idx, width, r in a_peindre:
             if self.eye_w[k] > 0.01 and width > 6:
                 self.one_eye(out, lm[eye_idx], lm[iris_idx[0]], r, self.eye_w[k], k)
@@ -558,7 +575,10 @@ class Beauty:
         # (disque central) et les cils par le contour de la paupière.
         ring = (d > 0.45) & (d < 0.90) & (lidm > 0.6)
         Li = float(np.median(L[ring])) if ring.sum() >= 8 else 20.0
-        if Li < 22.0:   # iris presque noir : tout l'iris est recoloré (pupille exclue par sa position seulement)
+        if Li < 10.0:   # 27/12/2026 : iris « écrasé » en noir pur (lumière faible + compression du live) : AUCUN seuil
+            black = np.ones_like(L)   # de noirceur — avant, ces pixels à L≈0 restaient noirs → un oeil bleu, l'autre noir
+            pupil = pupil_noir
+        elif Li < 22.0:   # iris presque noir : tout l'iris est recoloré (pupille exclue par sa position seulement)
             black = smoothstep(L, 0.3, 2.5)
             pupil = pupil_noir
         elif Li < 16.0:
@@ -566,6 +586,14 @@ class Beauty:
         else:
             black = smoothstep(L, 6.0, 14.0)
         m = disk * lidm * (1.0 - pupil) * dark * black
+        geo = disk * lidm * (1.0 - pupil)
+        couvert = float((m > 0.3).sum()) / max(float((geo > 0.3).sum()), 1.0)
+        if m.max() < 0.35 * max(float(geo.max()), 1e-6) or couvert < 0.6:
+            # oeil dans l'ombre / basse définition : la différence iris / blanc est trop faible pour le masque de clarté →
+            # masque géométrique (iris visible entre les paupières, pupille exclue), atténué en bordure, au lieu de rien
+            m = np.maximum(m, geo * 0.85 * (1.0 - smoothstep(d, 0.80, 0.98)))
+        if os.environ.get("BEAUTE_DIAG_YEUX") and self.stats.get("faces", 0) % 60 == 1:
+            log("  diag oeil %s r=%.1f Lw=%.0f Li=%.0f m=%.2f geo=%.2f lid=%.2f force=%.2f" % (eye_k, r, Lw, Li, float(m.max()), float(geo.max()), float(lidm.max()), strength))
         if m.max() < 0.05:
             return
         fonce = Li < 22.0

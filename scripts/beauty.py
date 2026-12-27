@@ -529,7 +529,7 @@ class Beauty:
             else:
                 rate = EYE_SMOOTH if w > self.eye_w[k] else EYE_FADE
                 self.eye_w[k] += rate * (w - self.eye_w[k])
-            if self.stats.get("faces", 0) % 25 == 1:  # DIAG TEMP
+            if os.environ.get("BEAUTE_DIAG_YEUX") and self.stats.get("faces", 0) % 60 == 1:
                 log("  oeil %d : largeur %.0f rayon %.1f poids profil %.2f fade %.2f force %.2f" % (k, a[3], a[4], wts[k], a[6], self.eye_w[k]))
         a_peindre = [tuple(a[:5]) for a in a_peindre]
         if len(vis) == 2:
@@ -575,7 +575,10 @@ class Beauty:
         # (disque central) et les cils par le contour de la paupière.
         ring = (d > 0.45) & (d < 0.90) & (lidm > 0.6)
         Li = float(np.median(L[ring])) if ring.sum() >= 8 else 20.0
-        if Li < 22.0:   # iris presque noir : tout l'iris est recoloré (pupille exclue par sa position seulement)
+        if Li < 10.0:   # 27/12/2026 : iris « écrasé » en noir pur (lumière faible + compression du live) : AUCUN seuil
+            black = np.ones_like(L)   # de noirceur — avant, ces pixels à L≈0 restaient noirs → un oeil bleu, l'autre noir
+            pupil = pupil_noir
+        elif Li < 22.0:   # iris presque noir : tout l'iris est recoloré (pupille exclue par sa position seulement)
             black = smoothstep(L, 0.3, 2.5)
             pupil = pupil_noir
         elif Li < 16.0:
@@ -584,12 +587,13 @@ class Beauty:
             black = smoothstep(L, 6.0, 14.0)
         m = disk * lidm * (1.0 - pupil) * dark * black
         geo = disk * lidm * (1.0 - pupil)
-        if m.max() < 0.35 * max(float(geo.max()), 1e-6):
+        couvert = float((m > 0.3).sum()) / max(float((geo > 0.3).sum()), 1.0)
+        if m.max() < 0.35 * max(float(geo.max()), 1e-6) or couvert < 0.6:
             # oeil dans l'ombre / basse définition : la différence iris / blanc est trop faible pour le masque de clarté →
             # masque géométrique (iris visible entre les paupières, pupille exclue), atténué en bordure, au lieu de rien
             m = np.maximum(m, geo * 0.85 * (1.0 - smoothstep(d, 0.80, 0.98)))
-        if self.stats.get("faces", 0) % 25 == 1:  # DIAG TEMP
-            log("  DIAG oeil %s r=%.1f Lw=%.0f Li=%.0f m=%.2f geo=%.2f lid=%.2f force=%.2f" % (eye_k, r, Lw, Li, float(m.max()), float(geo.max()), float(lidm.max()), strength))
+        if os.environ.get("BEAUTE_DIAG_YEUX") and self.stats.get("faces", 0) % 60 == 1:
+            log("  diag oeil %s r=%.1f Lw=%.0f Li=%.0f m=%.2f geo=%.2f lid=%.2f force=%.2f" % (eye_k, r, Lw, Li, float(m.max()), float(geo.max()), float(lidm.max()), strength))
         if m.max() < 0.05:
             return
         fonce = Li < 22.0

@@ -254,7 +254,7 @@ def eye_open_ratio(lm, spec):
 
 # ---------------------------------------------------------------- couleurs des yeux (Lab : clarté relative au blanc de l'oeil, a, b)
 EYE_COLORS = {
-    "bleu_clair":   (0.72, -4.0, -13.0),
+    "bleu_clair":   (0.60, -3.0, -11.0),      # 28/12 : « trop clairs, ça se voit fake » → moins lumineux, moins saturé
     "bleu_intense": (0.60, -2.0, -26.0),
     "gris_bleu":    (0.70, -2.0, -8.0),
     "vert":         (0.62, -14.0, 9.0),
@@ -600,7 +600,7 @@ class Beauty:
         # 26/12/2026 : à 45 % d'opacité, le bleu se MÉLANGEAIT au brun → couleur boueuse (« kaka »), pas bleu clair.
         # Désormais l'iris est recoloré presque entièrement (texture d'origine gardée par la clarté, plus bas) : la force
         # règle seulement le passage 0 → ~0,9 ; à 45 (défaut) ≈ 0,85 → bleu clair net mais naturel (jamais néon).
-        k_op = 0.0 if strength <= 0.02 else min(0.92, 0.35 + 1.1 * strength)
+        k_op = 0.0 if strength <= 0.02 else min(0.78, 0.30 + 1.0 * strength)
         m = cv2.GaussianBlur(m, (0, 0), max(0.45, r * 0.06)) * k_op
         sel = m > 0.3 * m.max()
         Lb = float(np.average(L[sel], weights=m[sel])) if sel.any() else float(L.mean())
@@ -618,11 +618,11 @@ class Beauty:
                 Lw_s = max(ref, autre)          # même bleu clair aux DEUX yeux (l'oeil côté ombre n'est plus plus foncé)
         lt, at, bt = self.eye_col
         petit = float(1.0 - smoothstep(np.array(r), 5.0, 12.0))          # petit iris : teinte plus claire et plus franche
-        lt = min(0.86, lt + 0.10 * petit)
-        at, bt = at * (1.0 + 0.35 * petit), bt * (1.0 + 0.35 * petit)
+        lt = min(0.70, lt + 0.04 * petit)
+        at, bt = at * (1.0 + 0.15 * petit), bt * (1.0 + 0.15 * petit)
         Lt = lt * Lw_s
-        prof = Lt + 7.0 * (1.0 - smoothstep(d, 0.40, 0.70)) - 0.30 * Lt * smoothstep(d, 0.70, 1.0)   # clair au centre, anneau plus sombre
-        L2 = np.clip((L - Lb) * 1.35 + prof, 4.0, Lw_s * 0.92)        # texture de l'iris d'origine conservée (accentuée)
+        prof = Lt + 2.5 * (1.0 - smoothstep(d, 0.40, 0.70)) - 0.30 * Lt * smoothstep(d, 0.70, 1.0)   # clair au centre, anneau plus sombre
+        L2 = np.clip((L - Lb) * 1.2 + prof, 4.0, Lw_s * 0.76)        # texture de l'iris d'origine conservée (accentuée)
         edge = 1.0 - 0.35 * smoothstep(d, 0.7, 1.0)
         A2 = A * 0.12 + at * edge          # moins de brun d'origine dans la teinte (sinon bleu « sale »)
         B2 = B * 0.12 + bt * edge

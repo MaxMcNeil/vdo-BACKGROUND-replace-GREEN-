@@ -254,7 +254,7 @@ def eye_open_ratio(lm, spec):
 
 # ---------------------------------------------------------------- couleurs des yeux (Lab : clarté relative au blanc de l'oeil, a, b)
 EYE_COLORS = {
-    "bleu_clair":   (0.60, -3.0, -11.0),      # 28/12 : « trop clairs, ça se voit fake » → moins lumineux, moins saturé
+    "bleu_clair":   (0.58, -2.8, -11.5),      # 30/12 : « vampire en vertical » → bleu-gris discret
     "bleu_intense": (0.60, -2.0, -26.0),
     "gris_bleu":    (0.70, -2.0, -8.0),
     "vert":         (0.62, -14.0, 9.0),
@@ -290,10 +290,12 @@ class Beauty:
         # lissage dans le temps (anti-scintillement) : force de l'effet et luminosités de référence, par oeil
         self.eye_w = [None, None]     # None = pas encore vu : la 1re image prend directement la bonne force
                                       # (pas de fondu au début de chaque morceau ni aux raccords)
+        self.eye_dec = [None, None]   # décalage repère MediaPipe → vrai centre de l'iris (en rayons)
         self.eye_ref = [None, None]   # luminosité du blanc de l'oeil, lissée
         self.person_hist = []
         self.steady = SteadyPerson()
         self.cloth = None
+        self.bord = None              # BordNaturel (contour sans marches ni liseré) ; None = découpe habituelle
         self.soft_edge = None         # SoftEdge (contour fin des cheveux) ; None = découpe habituelle
         self.smooth_key = None        # (K, EK, THR) du retrait lissé à l'intérieur (None = retrait plein partout, comme avant)
         self.last_conf = None
@@ -538,95 +540,101 @@ class Beauty:
             if self.eye_w[k] > 0.01 and width > 6:
                 self.one_eye(out, lm[eye_idx], lm[iris_idx[0]], r, self.eye_w[k], k)
 
+    def centre_iris(self, L, c, r, x0, y0, lidm, k):
+        """Vrai centre de l'iris : le repère MediaPipe tombe souvent 2-4 px à côté → disque bleu décalé, croissant brun
+        d'origine visible (effet « lentille » / vampire). On cherche, tout près du repère, le disque sombre le mieux
+        entouré de blanc ; décalage lissé dans le temps (aucun tremblement)."""
+        h, w = L.shape
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+        Ls = cv2.GaussianBlur(np.minimum(L, 75.0), (0, 0), max(0.6, 0.06 * r))      # reflets plafonnés
+        ok = lidm > 0.5
+        m, best = 0.30 * r, None
+        pas = max(0.5, r / 12.0)
+        for dy in np.arange(-m, m + 1e-6, pas):
+            for dx in np.arange(-m, m + 1e-6, pas):
+                d = np.hypot(xx + 0.5 - (c[0] - x0 + dx), yy + 0.5 - (c[1] - y0 + dy)) / r
+                a, b = ok & (d < 0.92), ok & (d > 1.08) & (d < 1.45)
+                if a.sum() < 8 or b.sum() < 5:
+                    continue
+                n = float(Ls[b].mean() - Ls[a].mean()) - 6.0 * float(dx * dx + dy * dy) / (r * r)
+                if best is None or n > best[0]:
+                    best = (n, dx, dy)
+        dec = np.array([best[1], best[2]], np.float32) / r if best and best[0] > 4.0 else np.zeros(2, np.float32)
+        if k is not None:
+            self.eye_dec[k] = dec if self.eye_dec[k] is None else self.eye_dec[k] + 0.22 * (dec - self.eye_dec[k])
+            dec = self.eye_dec[k]
+        return np.array([c[0] + dec[0] * r, c[1] + dec[1] * r], np.float32)
+
     def one_eye(self, out, lid, c, r, strength, eye_k=None):
+        """Yeux bleus NATURELS (30/12/2026). Avant : un disque bleu uni, au bord net, clair jusque sous la paupière, posé à
+        côté de l'iris → « vampire » dès que ton visage est en gros plan (vertical). Désormais on imite un vrai œil clair :
+        l'image d'origine reste dessous (ombres, reflet de lampe, grain), la couleur est un bleu-gris discret, plus sombre
+        sous la paupière du haut, plus clair en bas, bord de l'iris foncé et fondu, pupille noire nette, fines stries."""
         H, W = self.H, self.W
         if not (np.isfinite(r) and 1.5 < r < 0.1 * max(W, H)):
             return
-        x0 = int(max(0, math.floor(min(lid[:, 0].min(), c[0] - r) - 3)))
-        x1 = int(min(W, math.ceil(max(lid[:, 0].max(), c[0] + r) + 3)))
-        y0 = int(max(0, math.floor(min(lid[:, 1].min(), c[1] - r) - 3)))
-        y1 = int(min(H, math.ceil(max(lid[:, 1].max(), c[1] + r) + 3)))
+        q = 0.35 * r + 3
+        x0 = int(max(0, math.floor(min(lid[:, 0].min(), c[0] - r) - q)))
+        x1 = int(min(W, math.ceil(max(lid[:, 0].max(), c[0] + r) + q)))
+        y0 = int(max(0, math.floor(min(lid[:, 1].min(), c[1] - r) - q)))
+        y1 = int(min(H, math.ceil(max(lid[:, 1].max(), c[1] + r) + q)))
         if x1 - x0 < 6 or y1 - y0 < 4:
             return
         h, w = y1 - y0, x1 - x0
         SS = 4
-        # ouverture de la paupière (légèrement rentrée : cils et ombre ne sont jamais colorés)
-        big = np.zeros((h * SS, w * SS), np.uint8)
+        big = np.zeros((h * SS, w * SS), np.uint8)               # ouverture entre les paupières
         cv2.fillPoly(big, [np.round((lid - [x0, y0]) * SS).astype(np.int32)], 255, cv2.LINE_AA)
-        k = max(1, int(round(SS * 0.9)))
-        big = cv2.erode(big, np.ones((k, k), np.uint8))
         lidm = cv2.resize(big, (w, h), interpolation=cv2.INTER_AREA).astype(np.float32) / 255.0
-        yy, xx = np.mgrid[y0:y1, x0:x1].astype(np.float32)
-        d = np.hypot(xx + 0.5 - c[0], yy + 0.5 - c[1]) / r
         roi = out[y0:y1, x0:x1, :3].astype(np.float32) / 255.0
         lab = cv2.cvtColor(roi, cv2.COLOR_RGB2Lab)
         L, A, B = lab[..., 0], lab[..., 1], lab[..., 2]
-        # blanc de l'oeil : référence de luminosité (sinon valeur par défaut)
+        c = self.centre_iris(L, c, r, x0, y0, lidm, eye_k)
+        yy, xx = np.mgrid[y0:y1, x0:x1].astype(np.float32)
+        ux, uy = (xx + 0.5 - c[0]) / r, (yy + 0.5 - c[1]) / r
+        d = np.hypot(ux, uy)
+        # blanc de l'œil : référence de lumière, lissée dans le temps et commune aux deux yeux
         scl = (lidm > 0.6) & (d > 1.15)
-        Lw = float(np.percentile(L[scl], 70)) if scl.sum() >= 6 else 0.0
-        Lw = min(max(Lw, 55.0), 92.0) if Lw > 0 else 70.0
-        disk = 1.0 - smoothstep(d, 0.86, 1.0)
-        pupil = 1.0 - smoothstep(d, 0.30, 0.44)
-        pupil_noir = 1.0 - smoothstep(d, 0.20, 0.30)   # iris très foncé : pupille plus petite (sinon il ne reste qu'un anneau bleu fin)
-        dark = 1.0 - smoothstep(L, Lw * 0.80, Lw * 0.95)                # l'iris est plus sombre que le blanc de l'oeil
-        # pupille / cils très noirs : intacts. Seuil ADAPTÉ à l'iris : des yeux très foncés (brun presque noir, ombre,
-        # paupières baissées pour lire le prompteur) ont un iris aussi sombre que la pupille — avec un seuil fixe, tout
-        # l'iris était pris pour la pupille et AUCUN oeil n'était recoloré. La pupille reste exclue par sa position
-        # (disque central) et les cils par le contour de la paupière.
-        ring = (d > 0.45) & (d < 0.90) & (lidm > 0.6)
-        Li = float(np.median(L[ring])) if ring.sum() >= 8 else 20.0
-        if Li < 10.0:   # 27/12/2026 : iris « écrasé » en noir pur (lumière faible + compression du live) : AUCUN seuil
-            black = np.ones_like(L)   # de noirceur — avant, ces pixels à L≈0 restaient noirs → un oeil bleu, l'autre noir
-            pupil = pupil_noir
-        elif Li < 22.0:   # iris presque noir : tout l'iris est recoloré (pupille exclue par sa position seulement)
-            black = smoothstep(L, 0.3, 2.5)
-            pupil = pupil_noir
-        elif Li < 16.0:
-            black = smoothstep(L, max(0.4, Li * 0.25), max(1.5, Li * 0.65))
-        else:
-            black = smoothstep(L, 6.0, 14.0)
-        m = disk * lidm * (1.0 - pupil) * dark * black
-        geo = disk * lidm * (1.0 - pupil)
-        couvert = float((m > 0.3).sum()) / max(float((geo > 0.3).sum()), 1.0)
-        if m.max() < 0.35 * max(float(geo.max()), 1e-6) or couvert < 0.6:
-            # oeil dans l'ombre / basse définition : la différence iris / blanc est trop faible pour le masque de clarté →
-            # masque géométrique (iris visible entre les paupières, pupille exclue), atténué en bordure, au lieu de rien
-            m = np.maximum(m, geo * 0.85 * (1.0 - smoothstep(d, 0.80, 0.98)))
-        if os.environ.get("BEAUTE_DIAG_YEUX") and self.stats.get("faces", 0) % 60 == 1:
-            log("  diag oeil %s r=%.1f Lw=%.0f Li=%.0f m=%.2f geo=%.2f lid=%.2f force=%.2f" % (eye_k, r, Lw, Li, float(m.max()), float(geo.max()), float(lidm.max()), strength))
-        if m.max() < 0.05:
-            return
-        fonce = Li < 22.0
-        # 26/12/2026 : à 45 % d'opacité, le bleu se MÉLANGEAIT au brun → couleur boueuse (« kaka »), pas bleu clair.
-        # Désormais l'iris est recoloré presque entièrement (texture d'origine gardée par la clarté, plus bas) : la force
-        # règle seulement le passage 0 → ~0,9 ; à 45 (défaut) ≈ 0,85 → bleu clair net mais naturel (jamais néon).
-        k_op = 0.0 if strength <= 0.02 else min(0.78, 0.30 + 1.0 * strength)
-        m = cv2.GaussianBlur(m, (0, 0), max(0.45, r * 0.06)) * k_op
-        sel = m > 0.3 * m.max()
-        Lb = float(np.average(L[sel], weights=m[sel])) if sel.any() else float(L.mean())
-        Lw_s = Lw
-        if eye_k is not None:                   # blanc de l'oeil lissé dans le temps : teinte stable, sans scintillement
+        Lw = float(np.percentile(L[scl], 70)) if scl.sum() >= 6 else 65.0
+        Lw = min(max(Lw, 40.0), 90.0)
+        if eye_k is not None:
             ref = self.eye_ref[eye_k]
-            if ref is None or abs(Lw - ref) > 25.0:
-                ref = Lw                        # premier passage ou vrai changement de lumière : pas de traînée
-            else:
-                ref = ref + EYE_SMOOTH * (Lw - ref)
+            ref = Lw if ref is None or abs(Lw - ref) > 25.0 else ref + EYE_SMOOTH * (Lw - ref)
             self.eye_ref[eye_k] = ref
-            Lw_s = ref
-            autre = self.eye_ref[1 - eye_k] if eye_k in (0, 1) else None
-            if autre is not None and abs(autre - ref) < 25.0:
-                Lw_s = max(ref, autre)          # même bleu clair aux DEUX yeux (l'oeil côté ombre n'est plus plus foncé)
+            autre = self.eye_ref[1 - eye_k]
+            Lw = 0.5 * (ref + autre) if autre is not None and abs(autre - ref) < 25.0 else ref
+        # paupières : la couleur s'éteint avant les cils (bord fondu), jamais de bleu sur la peau
+        dist = cv2.distanceTransform((lidm > 0.5).astype(np.uint8), cv2.DIST_L2, 5)
+        paup = smoothstep(dist, 0.0, max(1.6, 0.16 * r))
+        disque = 1.0 - smoothstep(d, 0.84, 1.06)
+        reflet = smoothstep(L, Lw * 0.86, Lw * 1.02)            # reflet de la lampe et blanc de l'œil : intacts
+        m = disque * paup * (1.0 - reflet)
+        geo = float((disque * paup).sum())
+        if geo < 3.0 or float(m.sum()) < 0.25 * geo:             # rien d'assez sombre à cet endroit : ce n'est pas l'iris
+            return
+        # la mesure d'origine dans l'anneau de l'iris (hors pupille) : sa texture est gardée telle quelle
+        ring = (d > 0.45) & (d < 0.88) & (m > 0.4)
+        Li = float(np.median(L[ring])) if ring.sum() >= 6 else float(np.average(L, weights=m))
         lt, at, bt = self.eye_col
-        petit = float(1.0 - smoothstep(np.array(r), 5.0, 12.0))          # petit iris : teinte plus claire et plus franche
-        lt = min(0.70, lt + 0.04 * petit)
-        at, bt = at * (1.0 + 0.15 * petit), bt * (1.0 + 0.15 * petit)
-        Lt = lt * Lw_s
-        prof = Lt + 2.5 * (1.0 - smoothstep(d, 0.40, 0.70)) - 0.30 * Lt * smoothstep(d, 0.70, 1.0)   # clair au centre, anneau plus sombre
-        L2 = np.clip((L - Lb) * 1.2 + prof, 4.0, Lw_s * 0.76)        # texture de l'iris d'origine conservée (accentuée)
-        edge = 1.0 - 0.35 * smoothstep(d, 0.7, 1.0)
-        A2 = A * 0.12 + at * edge          # moins de brun d'origine dans la teinte (sinon bleu « sale »)
-        B2 = B * 0.12 + bt * edge
+        fin = float(smoothstep(np.array(r), 6.0, 14.0))         # détails seulement si l'iris est assez grand pour les montrer
+        ombre = 1.0 - 0.42 * (1.0 - smoothstep(uy, -0.95, 0.15))           # ombre de la paupière du haut
+        ombre = ombre * (1.0 + 0.10 * smoothstep(uy, 0.0, 0.8))             # lumière qui ressort en bas de l'iris
+        anneau = 1.0 - 0.50 * smoothstep(d, 0.66, 0.98)
+        th = np.arctan2(uy, ux)
+        stries = (np.sin(th * 23.0 + 1.3) + 0.8 * np.sin(th * 37.0 + 0.4) + 0.6 * np.sin(th * 61.0 + 2.1)) / 2.4
+        stries = 0.09 * fin * stries * smoothstep(d, 0.36, 0.52) * (1.0 - smoothstep(d, 0.80, 0.98))
+        cible = lt * Lw * ombre * anneau * (1.0 + stries)
+        tex = np.clip(L - Li, -14.0, 22.0) * 0.75
+        L2 = np.maximum(cible + tex, 3.0)
+        pupille = 1.0 - smoothstep(d, 0.27, 0.27 + max(0.16, 1.6 / r))
+        L2 = L2 * (1.0 - pupille) + np.minimum(L, 7.0 + 0.04 * Lw) * pupille
+        coul = (1.0 - 0.9 * pupille) * (1.0 - 0.45 * smoothstep(d, 0.72, 1.0))
+        A2 = A * 0.10 * (1.0 - pupille) + at * coul
+        B2 = B * 0.10 * (1.0 - pupille) + bt * coul + 3.5 * fin * (1.0 - smoothstep(np.abs(d - 0.46), 0.0, 0.13))   # couronne plus chaude
         new = cv2.cvtColor(cv2.merge([L2.astype(np.float32), A2.astype(np.float32), B2.astype(np.float32)]), cv2.COLOR_Lab2RGB)
+        k_op = 0.0 if strength <= 0.02 else min(0.90, 0.35 + 1.1 * strength)
+        m = cv2.GaussianBlur(m.astype(np.float32), (0, 0), max(0.5, 0.05 * r)) * k_op
+        if os.environ.get("BEAUTE_DIAG_YEUX") and self.stats.get("faces", 0) % 30 == 1:
+            log("  oeil %s r=%.1f blanc=%.0f iris=%.0f décalage=%s force=%.2f" % (eye_k, r, Lw, Li, self.eye_dec, strength))
         res = roi + (new - roi) * m[..., None]
         out[y0:y1, x0:x1, :3] = np.clip(res * 255.0 + 0.5, 0, 255).astype(np.uint8)
 
@@ -727,7 +735,58 @@ class Beauty:
             p = cv2.resize(self.person_mask(conf, small), (self.W, self.H), interpolation=cv2.INTER_LINEAR)
             keep = np.maximum(self.cloth, np.clip(p, 0, 1))
             out[..., 3] = (out[..., 3].astype(np.float32) * keep + 0.5).astype(np.uint8)
+        if self.bord is not None:
+            try:
+                self.bord(out)
+            except Exception as e:                                      # jamais bloquant
+                log("::warning::Contour naturel en échec (%s) : découpe habituelle." % str(e)[:150])
+                self.bord = None
         return out
+
+
+class BordNaturel:
+    """Contour « comme filmé » (30/12/2026) : la découpe faisait des marches d'escalier (la couleur d'une webcam est codée
+    2 à 3 fois moins finement que l'image) et un liseré clair autour des oreilles et des joues → effet collage.
+      1. contour lissé, sans marches ; 2. pixels du bord repeints avec TA couleur prise juste à l'intérieur ;
+      3. un peu de la lumière du décor revient sur le contour. Les mèches sombres gardent leur finesse."""
+
+    def __init__(self, W, H, decor=None):
+        k = max(W, H) / 1920.0
+        self.s, self.k = max(1.0, 2.3 * k), k
+        self.fond = None if decor is None else cv2.GaussianBlur(decor, (0, 0), 14 * k).astype(np.float32)
+        self.elt = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * max(2, int(round(4 * k))) + 1,) * 2)
+
+    def __call__(self, rgba):
+        a0 = rgba[..., 3]
+        ys, xs = np.flatnonzero((a0 > 8).any(axis=1)), np.flatnonzero((a0 > 8).any(axis=0))
+        if ys.size == 0:
+            return
+        m = int(12 * self.k) + 4
+        y0, y1, x0, x1 = max(0, ys[0] - m), min(a0.shape[0], ys[-1] + m), max(0, xs[0] - m), min(a0.shape[1], xs[-1] + m)
+        z = rgba[y0:y1, x0:x1]
+        a = z[..., 3].astype(np.float32) / 255.0
+        plein = cv2.erode((a > 0.98).astype(np.uint8), self.elt, borderType=cv2.BORDER_REPLICATE)
+        bande = (cv2.dilate((a > 0.03).astype(np.uint8), self.elt) > 0) & (plein == 0)
+        large = cv2.dilate(bande.astype(np.uint8), self.elt, iterations=2) > 0
+        if not bande.any():
+            return
+        c = z[..., :3].astype(np.float32)
+        ag = smoothstep(cv2.GaussianBlur(a, (0, 0), self.s, borderType=cv2.BORDER_REPLICATE), 0.36, 0.90)
+        p = plein.astype(np.float32)
+        s = 4.0 * self.k
+        pw = cv2.GaussianBlur(p, (0, 0), s)
+        dedans = cv2.GaussianBlur(c * p[..., None], (0, 0), s) / np.maximum(pw, 1e-3)[..., None]
+        lum, ref = c @ np.float32([0.299, 0.587, 0.114]), dedans @ np.float32([0.299, 0.587, 0.114])
+        meche = (1.0 - smoothstep(lum, 62.0, 92.0)) * (1.0 - smoothstep(ag, 0.75, 1.0)) \
+            * (1.0 - smoothstep(ref, 88.0, 120.0)) * smoothstep(pw, 0.008, 0.05)              # cheveux : fins, d'origine (jamais un trait noir le long de la peau)
+        q = bande * smoothstep(pw, 0.02, 0.12) * (1.0 - meche) * smoothstep(np.abs(lum - ref), 4.0, 22.0) * 0.85
+        c += (dedans - c) * q[..., None]
+        an = np.where(bande, np.maximum(ag, a * meche), a)
+        if self.fond is not None:
+            bord = 0.30 * (1.0 - cv2.GaussianBlur(a, (0, 0), 6.0 * self.k, borderType=cv2.BORDER_REPLICATE)) * large
+            c += (self.fond[y0:y1, x0:x1] - c) * bord[..., None]
+        z[..., :3] = np.clip(c + 0.5, 0, 255).astype(np.uint8)
+        z[..., 3] = np.clip(an * 255.0 + 0.5, 0, 255).astype(np.uint8)
 
 
 class SoftEdge:
@@ -979,7 +1038,7 @@ def main():
         log("Sans fond vert : seuls les yeux sont retouchés, le reste de l'image est gardé tel quel (couleurs %s)" % mat)
     cmd_in = ["ffmpeg", "-v", "error", *in_args, "-i", a.src, "-filter_complex", fc_in, "-map", "[o]",
               "-f", "rawvideo", "-pix_fmt", "rgba", "-"]
-    fc_out = ("[1:v]scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,setsar=1[bg];"
+    fc_out = ("[1:v]scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,setsar=1,noise=alls=3:allf=t[bg];"
               "[0:v]setsar=1[fg];[bg][fg]overlay=shortest=1:format=auto[out]") % (W, H, W, H)
     studio_ramp = None
     if a.studio and not sans_vert:
@@ -991,7 +1050,7 @@ def main():
         rx = np.minimum(1.0, np.minimum(np.arange(W) + 0.5, W - np.arange(W) - 0.5) / e)
         ry = np.minimum(1.0, (np.arange(H) + 0.5) / e)
         studio_ramp = np.ascontiguousarray((np.outer(ry, rx) * 255.0 + 0.5).astype(np.uint8))
-        fc_out = ("[1:v]scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,setsar=1[bg];"
+        fc_out = ("[1:v]scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,setsar=1,noise=alls=3:allf=t[bg];"
                   "[0:v]scale=%d:%d:flags=lanczos,setsar=1[fg];[bg][fg]overlay=x=%d:y=0:shortest=1:format=auto[out]") % (
             SW, SH, SW, SH, fw, SH, (SW - fw) // 2)
         log("Plateau horizontal : toi à pleine hauteur au centre du décor %dx%d (aucun flou)" % (SW, SH))
@@ -1030,7 +1089,21 @@ def main():
         log("Retrait du vert : plein partout (ancien réglage)")
     if not sans_vert and str(a.contour).strip().lower() != "ancien":
         bt.soft_edge = SoftEdge(float(EK))
-        log("Contour : fin et stable (pointes des cheveux gardées, sans scintillement)")
+        decor = None
+        try:
+            im = cv2.cvtColor(cv2.imread(a.bg), cv2.COLOR_BGR2RGB)
+            TW, TH = (SW, SH) if studio_ramp is not None else (W, H)
+            k_ = max(TW / im.shape[1], TH / im.shape[0])
+            im = cv2.resize(im, (max(TW, int(round(im.shape[1] * k_))), max(TH, int(round(im.shape[0] * k_)))), interpolation=cv2.INTER_AREA)
+            oy, ox = (im.shape[0] - TH) // 2, (im.shape[1] - TW) // 2
+            im = im[oy:oy + TH, ox:ox + TW]
+            if studio_ramp is not None:
+                im = cv2.resize(im[:, (SW - fw) // 2:(SW - fw) // 2 + fw], (W, H))
+            decor = np.ascontiguousarray(im)
+        except Exception as e:
+            log("::warning::Lumière du décor non lue (%s)" % str(e)[:100])
+        bt.bord = BordNaturel(W, H, decor)
+        log("Contour : fin et stable, sans marches ni liseré, lumière du décor sur les bords")
     elif not sans_vert:
         log("Contour : découpe d'avant")
     if not sans_vert:

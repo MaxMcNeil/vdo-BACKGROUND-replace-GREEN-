@@ -157,6 +157,7 @@ out = {
     "out_name": base + (("_yeux-test.mp4" if pv > 0 else "_yeux.mp4") if SANS_VERT
                         else ("_beaute-test.mp4" if pv > 0 else "_beaute.mp4")),
     "duree": "%.1f" % total,
+    "cle_video": "%.3f-%dx%d" % (dur, ow, oh),      # reconnaît la même vidéo relancée (rotation du décor)
 }
 with open(os.environ["GITHUB_OUTPUT"], "a") as o:
     for k, v in out.items():

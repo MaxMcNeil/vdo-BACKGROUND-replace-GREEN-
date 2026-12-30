@@ -27,13 +27,14 @@ on:
         required: false
         default: ''
       fond:
-        description: 'Fond : day (bibliothèque d origine) ou night (salon chaleureux, lampe allumée)'
+        description: 'Décor : auto = rotation (une vidéo sur day, la suivante sur bibliotheque ; même vidéo = même décor partout). day ou bibliotheque = imposé'
         required: false
         type: choice
         options:
+          - auto
           - day
-          - night
-        default: 'day'
+          - bibliotheque
+        default: 'auto'
       key_color:
         description: 'Couleur du fond vert en hex (ex: 139D74). Laisser vide = mesure automatique'
         required: false
@@ -228,8 +229,8 @@ jobs:
         id: orient
         env:
           VIDEO_PATH: ${{ env.SRC }}
-          BGH: ${{ github.event.inputs.fond == 'night' && 'background-night.jpg' || 'background.jpg' }}
-          BGV: ${{ github.event.inputs.fond == 'night' && 'background-night-vertical.jpg' || 'background-vertical.jpg' }}
+          BGH: ${{ github.event.inputs.fond == 'bibliotheque' && 'background-bibliotheque.jpg' || 'background.jpg' }}
+          BGV: ${{ github.event.inputs.fond == 'bibliotheque' && 'background-bibliotheque-vertical.jpg' || 'background-vertical.jpg' }}
         run: |
           python3 - <<'PY'
           import json, os, subprocess
@@ -531,7 +532,7 @@ jobs:
           LEN: ${{ matrix.len }}
           FPS: ${{ needs.prepare.outputs.fps }}
           HAS_AUDIO: ${{ needs.prepare.outputs.has_audio }}
-          BGH: ${{ github.event.inputs.fond == 'night' && 'background-night.jpg' || 'background.jpg' }}
+          BGH: ${{ github.event.inputs.fond == 'bibliotheque' && 'background-bibliotheque.jpg' || 'background.jpg' }}
           OWV: ${{ needs.prepare.outputs.out_w }}
           OHV: ${{ needs.prepare.outputs.out_h }}
           VERT_INT: ${{ github.event.inputs.vert_interieur }}
@@ -592,7 +593,7 @@ jobs:
           LEN: ${{ matrix.len }}
           FPS: ${{ needs.prepare.outputs.fps }}
           HAS_AUDIO: ${{ needs.prepare.outputs.has_audio }}
-          BGV: ${{ github.event.inputs.fond == 'night' && 'background-night-vertical.jpg' || 'background-vertical.jpg' }}
+          BGV: ${{ github.event.inputs.fond == 'bibliotheque' && 'background-bibliotheque-vertical.jpg' || 'background-vertical.jpg' }}
           OWV: ${{ needs.prepare.outputs.out_w }}
           OHV: ${{ needs.prepare.outputs.out_h }}
           VERT_INT: ${{ github.event.inputs.vert_interieur }}

@@ -282,3 +282,6 @@ dans **Video to Shorts** (Push-overlay). Sans la case cochée, **rien ne change*
 - Un job GitHub est limité à **6 heures** : c'est pourquoi les vidéos longues sont découpées en morceaux.
 - Releases : environ 2 Go par fichier. Un résultat plus gros doit aller sur ton stockage externe. Si la publication de la Release échoue, le résultat reste disponible en artifact pendant 14 jours.
 - Un résultat porte le nom de la source (`nom_fond-remplace.mp4`) : retraiter la même source écrase l'ancien résultat sur ton stockage.
+
+## Décors « comme filmés » (30/12/2026)
+`input/originaux/` = photos nettes d'origine. `python3 scripts/decor_realiste.py` les recadre et les floute comme un vrai objectif, puis écrit `input/`. À relancer seulement si un décor change.

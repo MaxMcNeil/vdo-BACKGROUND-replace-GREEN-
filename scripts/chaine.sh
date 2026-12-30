@@ -132,7 +132,7 @@ envoyer_fond() {
   local F="${CHAINE_FOND:-}" D SFX o f
   [ -n "$F" ] || return 0
   D="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/input"
-  SFX=""; [ "$F" = night ] && SFX="-night"
+  SFX=""; [ "$F" = night ] && SFX="-night"; [ "$F" = bibliotheque ] && SFX="-bibliotheque"
   for o in h v; do
     if [ "$o" = v ]; then f="$D/background$SFX-vertical.jpg"; else f="$D/background$SFX.jpg"; fi
     [ -s "$f" ] || continue

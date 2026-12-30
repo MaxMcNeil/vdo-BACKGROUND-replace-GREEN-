@@ -15,12 +15,13 @@ on:
         description: "Nom du fichier vidéo attaché à cette Release (ex: video.mp4)"
         required: true
       fond:
-        description: 'Fond : day (bibliothèque d origine) ou night (salon chaleureux, lampe allumée)'
+        description: 'Fond : day (bibliothèque d origine) ou night (salon chaleureux, lampe allumée) ou bibliotheque (grande bibliothèque + fauteuil cuir)'
         required: false
         type: choice
         options:
           - day
           - night
+          - bibliotheque
         default: 'day'
       key_color:
         description: 'Couleur du fond vert en hex (ex: 139D74). Laisser vide = mesure automatique'
@@ -126,7 +127,7 @@ jobs:
       - name: Préparer les noms de fichiers
         id: files
         env:
-          BGFILE: ${{ github.event.inputs.fond == 'night' && 'background-night.jpg' || 'background.jpg' }}
+          BGFILE: ${{ github.event.inputs.fond == 'night' && 'background-night.jpg' || github.event.inputs.fond == 'bibliotheque' && 'background-bibliotheque.jpg' || 'background.jpg' }}
         run: |
           BG="${BGFILE:-background.jpg}"
           echo "bg=$BG" >> "$GITHUB_OUTPUT"
@@ -174,7 +175,7 @@ jobs:
           RTAG: ${{ github.event.inputs.release_tag }}
           RASSET: ${{ github.event.inputs.video_asset }}
           BGH: ${{ steps.files.outputs.bg }}
-          BGV: ${{ github.event.inputs.fond == 'night' && 'background-night-vertical.jpg' || 'background-vertical.jpg' }}
+          BGV: ${{ github.event.inputs.fond == 'night' && 'background-night-vertical.jpg' || github.event.inputs.fond == 'bibliotheque' && 'background-bibliotheque-vertical.jpg' || 'background-vertical.jpg' }}
           FOND: ${{ github.event.inputs.fond }}
           CLEAN_EDGES: ${{ github.event.inputs.clean_edges }}
           ENCHAINER: ${{ github.event.inputs.enchainer }}
@@ -419,7 +420,7 @@ jobs:
       - name: Composer la vidéo VERTICALE (même traitement, format portrait)
         if: steps.route.outputs.long != 'true' && steps.orient.outputs.vertical == 'true'
         env:
-          BGV: ${{ github.event.inputs.fond == 'night' && 'background-night-vertical.jpg' || 'background-vertical.jpg' }}
+          BGV: ${{ github.event.inputs.fond == 'night' && 'background-night-vertical.jpg' || github.event.inputs.fond == 'bibliotheque' && 'background-bibliotheque-vertical.jpg' || 'background-vertical.jpg' }}
           OWV: ${{ steps.orient.outputs.out_w }}
           OHV: ${{ steps.orient.outputs.out_h }}
           VERT_INT: ${{ github.event.inputs.vert_interieur }}

@@ -21,7 +21,7 @@ Les vidéos (volumineuses) passent par les **Releases GitHub** (jusqu'à environ
 | `scripts/` | Programmes du workflow Beauté (accès à la vidéo, mesure, retouche image par image) |
 | `models/` | Modèles MediaPipe de détection du visage et de la silhouette (licence Apache 2.0) |
 | `input/background.jpg` / `input/background-vertical.jpg` | Fond **day** (bibliothèque d'origine), horizontal / vertical |
-| `input/background-night.jpg` / `input/background-night-vertical.jpg` | Fond **night** (salon chaleureux, lampe allumée), horizontal / vertical |
+| `input/background-bibliotheque.jpg` / `input/background-bibliotheque-vertical.jpg` | Fond **bibliotheque** (grande bibliothèque + fauteuil cuir), horizontal / vertical |
 
 Garde **les deux images** dans `input/`, même si tu ne filmes qu'en horizontal : le workflow principal vérifie la présence du fond horizontal au démarrage.
 
@@ -42,7 +42,7 @@ Onglet **Actions** → **Replace Green Screen Background** → **Run workflow**,
 |---|---|
 | `release_tag` | Tag de la release qui contient la vidéo (ex: `v1`) |
 | `video_asset` | Nom exact du fichier attaché à cette release (ex: `video.mp4`) |
-| `fond` | Menu **day** / **night** (défaut : day). Le bon fichier horizontal ou vertical est choisi automatiquement |
+| `fond` | Menu **auto** / **day** / **bibliotheque**. auto (défaut) = rotation : une vidéo sur day, la suivante sur bibliotheque ; la même vidéo garde son décor partout (horizontal, vertical, Shorts). Le bon fichier horizontal ou vertical est choisi automatiquement |
 | `key_color` | Optionnel : couleur du fond vert en hex (ex: `139D74`). Vide = mesure automatique |
 | `force_single` | Optionnel : `true` pour forcer le traitement normal même si la vidéo est longue |
 
@@ -153,7 +153,7 @@ Une vidéo de plus de 2 Go ne peut pas passer par une Release. Dépose-la sur to
 |---|---|
 | `source` | Chemin rclone de la vidéo, de la forme `nom_du_stockage:dossier/fichier.mp4` (ex: `gdrive:videos/long.mp4`, ou `gdrive:long.mp4` si le fichier est à la racine du Drive) |
 | `dest` | Dossier de destination (vide = variable `RCLONE_DEST`) |
-| `fond` | day / night, comme ci-dessus |
+| `fond` | auto / day / bibliotheque, comme ci-dessus |
 | `key_color` | Optionnel, comme ci-dessus |
 | `chunk_minutes` | Durée de chaque morceau en minutes. Vide = automatique (défaut) |
 
@@ -259,7 +259,7 @@ dans **Video to Shorts** (Push-overlay). Sans la case cochée, **rien ne change*
 | Message | Que faire |
 |---|---|
 | `Mesure du fond vert peu fiable` | Relance avec `key_color` (ex: `139D74`), couleur mesurée sur une image de ta vidéo |
-| `Image de fond verticale introuvable` | Vérifie `input/background-vertical.jpg` (day) ou `input/background-night-vertical.jpg` (night) |
+| `Image de fond verticale introuvable` | Vérifie `input/background-vertical.jpg` (day) ou `input/background-bibliotheque-vertical.jpg` (bibliotheque) |
 | `Secret RCLONE_CONFIG manquant` | Configure le stockage externe (voir plus haut) |
 | Vidéo longue traitée normalement avec un avertissement | Le stockage externe n'est pas configuré : voir plus haut |
 | `Fichier introuvable via rclone` | Le log liste ce que rclone voit dans le dossier : corrige le chemin (dossiers, majuscules, extension). Un fichier « Partagé avec moi » n'est pas visible |

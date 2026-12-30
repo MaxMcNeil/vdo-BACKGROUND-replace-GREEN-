@@ -125,14 +125,14 @@ deposer() {
   echo "Vidéo prête pour le montage : $CHAINE_VIDEO_NOM (Drive $CHAINE_VIDEO_ID)"
 }
 
-# Décor du montage : l'image de fond utilisée (day / night, horizontale + verticale) part avec la vidéo dans
+# Décor du montage : l'image de fond utilisée (day / bibliotheque, horizontale + verticale) part avec la vidéo dans
 # chaine/<id>/fond-h.jpg et fond-v.jpg. Le Montage la compare à ta vidéo pour savoir où tu es (ta silhouette) et fait
 # tourner lentement le logo de la chaîne DERRIÈRE toi. Facultatif : en cas d'échec, montage normal (rien ne s'arrête).
 envoyer_fond() {
   local F="${CHAINE_FOND:-}" D SFX o f
   [ -n "$F" ] || return 0
   D="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/input"
-  SFX=""; [ "$F" = night ] && SFX="-night"; [ "$F" = bibliotheque ] && SFX="-bibliotheque"
+  SFX=""; [ "$F" = bibliotheque ] && SFX="-bibliotheque"
   for o in h v; do
     if [ "$o" = v ]; then f="$D/background$SFX-vertical.jpg"; else f="$D/background$SFX.jpg"; fi
     [ -s "$f" ] || continue
